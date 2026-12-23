@@ -9,30 +9,23 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Computable;
 import com.intellij.pom.Navigatable;
-import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
-import com.intellij.ui.JBColor;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.icons.AllIcons;
-import io.github.xiaoshicae.extension.intellij.EasyExtensionIcons;
-import io.github.xiaoshicae.extension.intellij.util.EasyExtensionAnnotations;
+import io.github.xiaoshicae.extension.intellij.tree.ExtensionNode;
+import io.github.xiaoshicae.extension.intellij.tree.ExtensionNodeRenderer;
+import io.github.xiaoshicae.extension.intellij.tree.ResolutionTree;
 import io.github.xiaoshicae.extension.intellij.util.PsiSearchUtil;
 import org.jetbrains.annotations.NotNull;
 
-import javax.swing.*;
+import javax.swing.JPanel;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
-import java.awt.*;
+import java.awt.BorderLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
 
 /**
  * 扩展点拓扑视图面板
@@ -51,7 +44,7 @@ public class ExtensionToolWindowPanel extends JPanel {
         rootNode = new DefaultMutableTreeNode("Easy Extension");
         treeModel = new DefaultTreeModel(rootNode);
         tree = new Tree(treeModel);
-        tree.setCellRenderer(new ExtensionTreeCellRenderer());
+        tree.setCellRenderer(new ExtensionNodeRenderer());
         tree.setRootVisible(false);
         tree.setShowsRootHandles(true);
 
@@ -126,99 +119,25 @@ public class ExtensionToolWindowPanel extends JPanel {
     private void buildTree(DefaultMutableTreeNode root) {
         Collection<PsiClass> extensionPoints = PsiSearchUtil.findAllExtensionPoints(project);
         if (extensionPoints.isEmpty()) {
-            root.add(new DefaultMutableTreeNode(
-                    new NodeData("No extension points found (ensure the project depends on easy-extension-core)", null, NodeType.INFO)));
+            root.add(new ExtensionNode("No extension points found (ensure the project depends on easy-extension-core)",
+                    null, ExtensionNode.Kind.INFO).toTreeNode());
             return;
         }
 
-        Collection<PsiClass> allBusinesses = PsiSearchUtil.findAllBusinesses(project);
-
-        for (PsiClass ep : extensionPoints) {
-            String epName = ep.getName();
-            if (epName == null) {
-                continue;
-            }
-
-            DefaultMutableTreeNode epNode = new DefaultMutableTreeNode();
-
-            List<PsiClass> allImpls = PsiSearchUtil.findExtensionPointImplementations(ep);
-
-            Set<String> implQNames = new HashSet<>();
-            PsiClass defaultImpl = null;
-            for (PsiClass impl : allImpls) {
-                String qn = impl.getQualifiedName();
-                if (qn != null) {
-                    implQNames.add(qn);
-                }
-                if (PsiSearchUtil.hasAnnotation(impl, EasyExtensionAnnotations.DEFAULT_IMPLEMENTATION)) {
-                    defaultImpl = impl;
-                }
-            }
-
-            int businessCount = 0;
-
-            for (PsiClass biz : allBusinesses) {
-                PsiAnnotation bizAnn = biz.getAnnotation(EasyExtensionAnnotations.BUSINESS);
-                if (bizAnn == null) {
-                    continue;
-                }
-
-                List<PsiSearchUtil.ChainEntry> chain = PsiSearchUtil.resolveBusinessChain(biz, bizAnn, implQNames);
-
-                if (chain.isEmpty()) {
-                    continue;
-                }
-
-                businessCount++;
-
-                String bizCode = PsiSearchUtil.getAnnotationStringValue(bizAnn, "code");
-                String bizName = Objects.requireNonNullElse(biz.getName(), "?");
-                String bizDisplay = bizCode != null
-                        ? String.format("%s (code: %s)", bizName, bizCode)
-                        : bizName;
-                DefaultMutableTreeNode bizNode = new DefaultMutableTreeNode(
-                        new NodeData(bizDisplay, biz, NodeType.BUSINESS));
-
-                for (int i = 0; i < chain.size(); i++) {
-                    PsiSearchUtil.ChainEntry item = chain.get(i);
-                    String itemName = Objects.requireNonNullElse(item.psiClass().getName(), "?");
-                    String label = item.mountedAbility() ? "mounted" : "own impl";
-                    String display = String.format("%d. %s (%s, position: %d)",
-                            i + 1, itemName, label, item.position());
-                    NodeType type = item.mountedAbility() ? NodeType.ABILITY : NodeType.BUSINESS;
-                    bizNode.add(new DefaultMutableTreeNode(new NodeData(display, item.psiClass(), type)));
-                }
-
-                epNode.add(bizNode);
-            }
-
-            if (defaultImpl != null) {
-                String defName = Objects.requireNonNullElse(defaultImpl.getName(), "?");
-                epNode.add(new DefaultMutableTreeNode(
-                        new NodeData("[Default] " + defName, defaultImpl, NodeType.DEFAULT_IMPL)));
-            }
-
-            String summary = String.format("%s  [%d Business]", epName, businessCount);
-            epNode.setUserObject(new NodeData(summary, ep, NodeType.EXTENSION_POINT));
-            root.add(epNode);
+        Collection<PsiClass> businesses = PsiSearchUtil.findAllBusinesses(project);
+        for (PsiClass extensionPoint : extensionPoints) {
+            DefaultMutableTreeNode node = new DefaultMutableTreeNode();
+            int businessCount = ResolutionTree.addTo(node, extensionPoint, businesses);
+            node.setUserObject(new ExtensionNode(String.format("%s  [%d Business]", extensionPoint.getName(), businessCount),
+                    extensionPoint, ExtensionNode.Kind.EXTENSION_POINT));
+            root.add(node);
         }
     }
 
     private void navigateToSource() {
-        var path = tree.getSelectionPath();
-        if (path == null) {
-            return;
-        }
-        var node = (DefaultMutableTreeNode) path.getLastPathComponent();
-        var data = node.getUserObject();
-        if (data instanceof NodeData nodeData && nodeData.psiClass() != null) {
-            PsiClass psiClass = nodeData.psiClass();
-            if (psiClass instanceof Navigatable) {
-                Navigatable navigatable = (Navigatable) psiClass;
-                if (navigatable.canNavigate()) {
-                    navigatable.navigate(true);
-                }
-            }
+        Navigatable target = ExtensionNode.selectedTarget(tree);
+        if (target != null) {
+            target.navigate(true);
         }
     }
 
@@ -231,47 +150,6 @@ public class ExtensionToolWindowPanel extends JPanel {
     private void collapseAll() {
         for (int i = tree.getRowCount() - 1; i >= 0; i--) {
             tree.collapseRow(i);
-        }
-    }
-
-    // ---- 树节点数据模型 ----
-
-    enum NodeType {
-        EXTENSION_POINT, ABILITY, BUSINESS, DEFAULT_IMPL, PROPERTY, INFO
-    }
-
-    record NodeData(String displayText, PsiClass psiClass, NodeType type) {
-        @Override
-        public String toString() {
-            return displayText;
-        }
-    }
-
-    // ---- 自定义树节点渲染器 ----
-
-    private static class ExtensionTreeCellRenderer extends DefaultTreeCellRenderer {
-        @Override
-        public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded,
-                                                      boolean leaf, int row, boolean hasFocus) {
-            super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
-
-            if (value instanceof DefaultMutableTreeNode node && node.getUserObject() instanceof NodeData data) {
-                switch (data.type()) {
-                    case EXTENSION_POINT -> setIcon(EasyExtensionIcons.EXTENSION_POINT);
-                    case ABILITY -> setIcon(EasyExtensionIcons.ABILITY);
-                    case BUSINESS -> setIcon(EasyExtensionIcons.BUSINESS);
-                    case DEFAULT_IMPL -> setIcon(EasyExtensionIcons.DEFAULT_IMPL);
-                    case PROPERTY -> {
-                        setIcon(AllIcons.Nodes.Property);
-                        setForeground(JBColor.GRAY);
-                    }
-                    case INFO -> {
-                        setIcon(AllIcons.General.Information);
-                        setForeground(JBColor.GRAY);
-                    }
-                }
-            }
-            return this;
         }
     }
 }

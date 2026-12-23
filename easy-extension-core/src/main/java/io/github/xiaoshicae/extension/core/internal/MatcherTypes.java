@@ -18,7 +18,7 @@ final class MatcherTypes {
     }
 
     /**
-     * @return the parameter class, or {@code null} if it is not statically known (raw type, type variable, lambda)
+     * @return the parameter class, or {@code null} if it is not statically known (raw type, lambda); an unbound type variable counts as its bound
      */
     static Class<?> matcherParamTypeOf(Class<?> type) {
         return find(type, new HashMap<>());

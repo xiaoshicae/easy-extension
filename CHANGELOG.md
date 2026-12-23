@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Admin: HTTP Basic (and any `AdminAuthenticationProvider`) could be bypassed. The check compared the raw request URI with the admin path, so it never applied under a `server.servlet.context-path` or `spring.mvc.servlet.path`, and spellings such as `/easy-extension-admin;x=1/...` got around it; the API returns source code. Authentication now depends on the controller that answers, not on the path. **Upgrade if the admin module is reachable by anyone who should not read the sources**, all versions with `easy-extension.admin.auth` are affected.
+- Admin: as a consequence, only the admin API itself is authenticated. Controllers of the application below `{admin.path}/easy-extension-api/`, which the old path check happened to cover, need their own protection. Providers now run inside Spring MVC, after all servlet filters.
+- Admin: configuring only a username (or only a password) fails the startup. Before, a username without a password accepted the empty password.
+
+### Fixed
+- Admin next to a `MatcherParamResolver` in strict mode: the admin UI and API answered 500 because no business matched. The starter no longer binds the admin paths.
+- Admin no longer answers `/favicon.ico` of the host application.
+- Admin: blank `easy-extension.admin.auth.basic.username` and `password` disable Basic authentication, as documented, instead of failing the startup.
+- Admin API: an invalid `offset` / `limit` is a 400 instead of a 500.
+- Admin: sources with records, text blocks and other Java 12-21 syntax are shown; so are nested and non-public classes, and default implementations of methods with generic parameters.
+- Admin UI: lists of more than 50 entries were cut off without notice; error messages of the API are shown; searching `code:` / `fullName:` accepts values with a colon, and `fullName:` works for businesses; background images are no longer loaded from a third-party CDN.
+- Core: extension point `B extends A` with a default implementation each no longer fails with "more than one default implementation": the default written for `A` answers for `A`. Two defaults that both only inherit `A` are still an error.
+- Starter: two `@Ability` / `@Business` / `@DefaultImplementation` classes with the same simple name in different packages no longer fail the startup; the second one gets its full class name as bean name.
+- Starter: the error-level deprecation of `easy-extension.business-match-order`, announced for 5.0.0, is now really part of the configuration metadata.
+- Annotation processor: entries of deleted classes, or of classes that lost their annotation, leave `metadata.json`; the file has no timestamp any more, so builds are reproducible; no warning on JDKs newer than 21.
+
+### Changed
+- Core: `null` arguments while assembling a context are always a `RegistrationException` (some were a `NullPointerException` or an `IllegalArgumentException`), and a blank ability code in `MountInfo.ability` / `BusinessDefinition.ability` is rejected instead of meaning the business itself.
+- Core: with `BusinessDefinition` / `AbilityDefinition` the matcher param type is derived from the matcher, not from the implementation. Matchers of different types are now detected and **fail the startup**; if one request type serves them all (e.g. it implements both interfaces), set `matcherParamType(...)` / `easy-extension.matcher-param-type`.
+- Admin: `ExtensionInfoService` returns unmodifiable lists.
+- Admin: `metadata.json` is read with Jackson 3 (`tools.jackson.core:jackson-databind`, which `spring-boot-starter-web` brings anyway); an application that excludes it cannot run the admin module.
+- Admin: the bean `adminAuthenticationFilterRegistration` is replaced by `easyExtensionAdminAuthenticationInterceptor`; the module no longer depends on `webjars-locator-lite`: an application that relied on it transitively for version-less `/webjars/...` URLs has to declare it.
+
+### Deprecated
+- For removal in 6.0 (compiler warnings): `AdminAuthenticationFilter`, `EasyExtensionAdminAutoConfiguration.adminAuthenticationFilterRegistration`, `ExtensionInfoService.onContextRefreshed`, `ClassUtils.resolveClassWithAnn` / `getClass` / `getClassComment`, `Response.Fail`.
+
 ## 5.0.0 (2026-10-10)
 
 **BREAKING CHANGE:** businesses are identified by their own `match` only. `BusinessResolver`, `BusinessSelector` and `easy-extension.business-match-order` are removed, and several matching businesses is an error in every mode. See [doc/migration-5.0.md](doc/migration-5.0.md).

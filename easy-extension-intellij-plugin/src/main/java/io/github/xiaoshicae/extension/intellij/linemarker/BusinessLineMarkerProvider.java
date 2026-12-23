@@ -46,7 +46,7 @@ public class BusinessLineMarkerProvider extends RelatedItemLineMarkerProvider {
             // 使用的 Ability 类
             PsiAnnotation businessAnn = psiClass.getAnnotation(EasyExtensionAnnotations.BUSINESS);
             if (businessAnn != null) {
-                for (PsiClass used : PsiSearchUtil.parseUses(businessAnn)) {
+                for (PsiClass used : PsiSearchUtil.parseMountOrder(businessAnn)) {
                     if (used != null) {
                         list.add(used);
                     }

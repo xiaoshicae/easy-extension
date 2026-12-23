@@ -7,6 +7,7 @@ import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.factorybean.AllMatchedExtensionFactoryBean;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.factorybean.FirstMatchedExtensionFactoryBean;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.beannamegenerator.ExtensionPointBeanNameGenerator;
+import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.beannamegenerator.ProviderBeanNameGenerator;
 import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.beans.factory.config.BeanDefinitionHolder;
@@ -34,6 +35,7 @@ public class ExtensionComponentScanner extends ClassPathBeanDefinitionScanner {
 
     public ExtensionComponentScanner(BeanDefinitionRegistry registry) {
         super(registry, false);
+        setBeanNameGenerator(new ProviderBeanNameGenerator());
         addIncludeFilter(new AnnotationTypeFilter(ExtensionPoint.class));
         addIncludeFilter(new AnnotationTypeFilter(Ability.class));
         addIncludeFilter(new AnnotationTypeFilter(Business.class));

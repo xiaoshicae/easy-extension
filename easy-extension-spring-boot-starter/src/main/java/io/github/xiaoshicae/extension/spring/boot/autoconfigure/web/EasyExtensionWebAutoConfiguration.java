@@ -1,8 +1,8 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfigure.web;
 
-import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionConfigurationProperties;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
+import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionConfigurationProperties;
 import jakarta.servlet.DispatcherType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,11 +17,15 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 
 /**
  * Servlet support: a {@link MatcherParamResolver} bean turns on automatic binding per request, and a safety-net filter
@@ -49,17 +53,21 @@ public class EasyExtensionWebAutoConfiguration {
     @ConditionalOnClass(WebMvcConfigurer.class)
     @ConditionalOnBean(MatcherParamResolver.class)
     static class SessionInterceptorConfiguration {
+        private static final String ADMIN_CONFIGURATION =
+                "io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.EasyExtensionAdminAutoConfiguration";
 
         @Bean
         @SuppressWarnings({"rawtypes", "unchecked"})
         WebMvcConfigurer extensionSessionInterceptorConfigurer(ExtensionContext context, MatcherParamResolver resolver,
-                                                              EasyExtensionConfigurationProperties properties) {
+                                                              EasyExtensionConfigurationProperties properties, Environment environment) {
             ExtensionSessionInterceptor interceptor = new ExtensionSessionInterceptor(context, resolver);
+            List<String> excluded = new ArrayList<>(properties.getSessionExcludePathPatterns());
+            excluded.addAll(adminPaths(environment));
             return new WebMvcConfigurer() {
                 @Override
                 public void addInterceptors(InterceptorRegistry registry) {
                     InterceptorRegistration registration = registry.addInterceptor(interceptor).order(Ordered.HIGHEST_PRECEDENCE)
-                            .excludePathPatterns(properties.getSessionExcludePathPatterns());
+                            .excludePathPatterns(excluded);
                     if (!properties.getSessionIncludePathPatterns().isEmpty()) {
                         registration.addPathPatterns(properties.getSessionIncludePathPatterns());
                     }
@@ -67,9 +75,23 @@ public class EasyExtensionWebAutoConfiguration {
                                     + "MatcherParamResolver bean derives the param, the request thread is bound to its business "
                                     + "from preHandle until the request completes. Servlet filters and other threads are not bound",
                             properties.getSessionIncludePathPatterns().isEmpty() ? "[/**]" : properties.getSessionIncludePathPatterns(),
-                            properties.getSessionExcludePathPatterns());
+                            excluded);
                 }
             };
+        }
+
+        /**
+         * The admin UI belongs to no business: binding its requests would fail them in strict mode. The module is optional
+         * and may not be depended on, hence the names.
+         */
+        private static List<String> adminPaths(Environment environment) {
+            if (!ClassUtils.isPresent(ADMIN_CONFIGURATION, EasyExtensionWebAutoConfiguration.class.getClassLoader())) {
+                return List.of();
+            }
+            String path = environment.getProperty("easy-extension.admin.path", "/easy-extension-admin");
+            String root = path.startsWith("/") ? path : "/" + path; // as Spring MVC does for the mappings
+            // not root/**: the application may serve its own endpoints below the same path
+            return List.of(root, root + "/", root + "/easy-extension-admin-ui/**", root + "/easy-extension-api/**");
         }
     }
 

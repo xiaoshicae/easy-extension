@@ -10,11 +10,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Reads sources that are on the classpath, typically from a {@code sources.jar}. A nested class is found in the file of
+ * its top-level class.
+ */
 public class SourceCodeReader {
     private static final Logger logger = LoggerFactory.getLogger(SourceCodeReader.class);
 
-    private static final String searchPathPrefix = "classpath:";
-    private static final String sourceCodeSuffix = ".java";
+    private static final String SEARCH_PATH_PREFIX = "classpath:";
+    private static final String SOURCE_FILE_SUFFIX = ".java";
     private final Map<String, String> sourceCodeCache = new ConcurrentHashMap<>();
 
     private final ResourceLoader resourceLoader;
@@ -31,8 +35,8 @@ public class SourceCodeReader {
     }
 
     public String readSourceCode(Class<?> clazz) {
-        String sourceCodePath = clazz.getName().replace(".", "/") + sourceCodeSuffix;
-        String searchPath = searchPathPrefix + sourceCodePath;
+        String sourceCodePath = clazz.getNestHost().getName().replace('.', '/') + SOURCE_FILE_SUFFIX;
+        String searchPath = SEARCH_PATH_PREFIX + sourceCodePath;
 
         String sourceCode = sourceCodeCache.get(searchPath);
         if (sourceCode != null) {

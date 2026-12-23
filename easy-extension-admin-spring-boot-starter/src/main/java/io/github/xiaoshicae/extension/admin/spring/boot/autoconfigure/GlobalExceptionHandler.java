@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Error responses of the admin API only. Scoped to {@link EasyExtensionAdminAPI}: an unscoped advice would also rewrite
@@ -21,6 +22,12 @@ public class GlobalExceptionHandler {
     public Response<Void> handleIllegalArgument(IllegalArgumentException e) {
         logger.warn("Easy Extension Admin API received invalid request: {}", e.getMessage());
         return Response.paramError(e.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Response<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return Response.paramError("invalid value for parameter " + e.getName());
     }
 
     @ExceptionHandler(Exception.class)

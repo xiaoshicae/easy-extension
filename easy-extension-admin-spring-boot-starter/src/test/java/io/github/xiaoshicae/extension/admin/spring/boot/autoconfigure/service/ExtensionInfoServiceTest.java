@@ -88,4 +88,47 @@ public class ExtensionInfoServiceTest {
         assertEquals("ability.free", retail.usedAbilities().get(0).abilityCode());
         assertEquals(0, retail.usedAbilities().get(0).priority());
     }
+
+    /** Records are common as matcher params. */
+    public record Order(String id) {
+    }
+
+    @Test
+    public void testSourceOfANestedTypeIsFoundInTheFileOfItsTopLevelClass() {
+        var info = new ClassInfoResolver(new SourceCodeReader(new DefaultResourceLoader()), new MetadataJsonReader() {
+            @Override
+            public MetadataEntry findByQualifiedName(String qualifiedName) {
+                assertEquals(Order.class.getCanonicalName(), qualifiedName);
+                return null;
+            }
+        }).resolve(Order.class);
+
+        // the test sources are not below src/main/java: declarations from reflection
+        assertEquals("Order", info.name());
+        assertTrue(info.sourceCode().contains("Order"), info.sourceCode());
+    }
+
+    @Test
+    public void testExtensionPointOrderAcceptsSimpleAndFullNames() {
+        var properties = new EasyExtensionAdminConfigurationProperties();
+        properties.setExtensionPointOrder(java.util.List.of("Second", First.class.getName()));
+        ExtensionContext<String> ctx = ExtensionContext.<String>builder()
+                .extensionPoint(Unlisted.class, First.class, Second.class).build();
+        var service = new ExtensionInfoService(ctx, new SourceCodeReader(new DefaultResourceLoader()), new MetadataJsonReader(), properties);
+
+        assertEquals(java.util.List.of("Second", "First", "Unlisted"),
+                service.getAllExtensionPoints().stream().map(p -> p.classInfo().name()).toList());
+    }
+
+    @ExtensionPoint
+    public interface Unlisted {
+    }
+
+    @ExtensionPoint
+    public interface First {
+    }
+
+    @ExtensionPoint
+    public interface Second {
+    }
 }

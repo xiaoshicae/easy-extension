@@ -11,22 +11,6 @@ public final class JsonWriter {
     private JsonWriter() {
     }
 
-    public static String toJson(String version, String generatedAt, List<ClassMetadata> classes) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\n");
-        sb.append("  \"version\": ").append(quote(version)).append(",\n");
-        sb.append("  \"generatedAt\": ").append(quote(generatedAt)).append(",\n");
-        sb.append("  \"classes\": [\n");
-        for (int i = 0; i < classes.size(); i++) {
-            writeClassMetadata(sb, classes.get(i), "    ");
-            if (i < classes.size() - 1) sb.append(",");
-            sb.append("\n");
-        }
-        sb.append("  ]\n");
-        sb.append("}");
-        return sb.toString();
-    }
-
     static void writeClassMetadata(StringBuilder sb, ClassMetadata m, String indent) {
         sb.append(indent).append("{\n");
         sb.append(indent).append("  \"className\": ").append(quote(m.className())).append(",\n");

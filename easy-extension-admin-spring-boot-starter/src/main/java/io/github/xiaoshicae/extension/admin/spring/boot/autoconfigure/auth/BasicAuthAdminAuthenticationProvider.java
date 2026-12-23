@@ -3,6 +3,7 @@ package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.auth;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 
 /**
@@ -12,11 +13,11 @@ import java.util.Base64;
  * Intended as a "turn it on and go" option for small deployments. For anything
  * more sophisticated (session-based login, SSO, Spring Security chains, JWT
  * validation, etc.), implement {@link AdminAuthenticationProvider} directly or
- * stack another provider alongside this one — the filter requires all providers
+ * stack another provider alongside this one — all providers have
  * to succeed.
  * </p>
  * <p>
- * Passwords are compared in constant time to avoid trivial timing side-channels.
+ * Credentials are compared in constant time to avoid trivial timing side-channels.
  * Credentials are never logged.
  * </p>
  */
@@ -24,7 +25,7 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
 
     private static final String SCHEME = "Basic ";
 
-    private final String expectedUsername;
+    private final byte[] expectedUsernameBytes;
     private final byte[] expectedPasswordBytes;
     private final String realm;
 
@@ -32,10 +33,10 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
         if (username == null || username.isEmpty()) {
             throw new IllegalArgumentException("username must not be empty");
         }
-        if (password == null) {
-            throw new IllegalArgumentException("password must not be null");
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("password must not be empty");
         }
-        this.expectedUsername = username;
+        this.expectedUsernameBytes = username.getBytes(StandardCharsets.UTF_8);
         this.expectedPasswordBytes = password.getBytes(StandardCharsets.UTF_8);
         this.realm = realm == null || realm.isBlank() ? "Easy Extension Admin" : realm;
     }
@@ -58,25 +59,14 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
         if (colon < 0) {
             return false;
         }
-        String user = decoded.substring(0, colon);
-        String pass = decoded.substring(colon + 1);
-        return expectedUsername.equals(user) && constantTimeEquals(expectedPasswordBytes,
-                pass.getBytes(StandardCharsets.UTF_8));
+        byte[] user = decoded.substring(0, colon).getBytes(StandardCharsets.UTF_8);
+        byte[] pass = decoded.substring(colon + 1).getBytes(StandardCharsets.UTF_8);
+        // no short-circuit: the response time must not tell a wrong username from a wrong password
+        return MessageDigest.isEqual(expectedUsernameBytes, user) & MessageDigest.isEqual(expectedPasswordBytes, pass);
     }
 
     @Override
     public String getChallenge() {
         return "Basic realm=\"" + realm.replace("\"", "\\\"") + "\"";
-    }
-
-    private static boolean constantTimeEquals(byte[] a, byte[] b) {
-        if (a.length != b.length) {
-            return false;
-        }
-        int diff = 0;
-        for (int i = 0; i < a.length; i++) {
-            diff |= a[i] ^ b[i];
-        }
-        return diff == 0;
     }
 }

@@ -1,17 +1,16 @@
 package io.github.xiaoshicae.extension.core;
 
 import io.github.xiaoshicae.extension.core.definition.AbilityDefinition;
-import io.github.xiaoshicae.extension.core.exception.RegistrationException;
 import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
-import io.github.xiaoshicae.extension.core.internal.Assembler;
+import io.github.xiaoshicae.extension.core.exception.RegistrationException;
 import io.github.xiaoshicae.extension.core.internal.AnnotationReader;
+import io.github.xiaoshicae.extension.core.internal.Assembler;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -38,18 +37,18 @@ public final class ExtensionContextBuilder<T> {
      * Registers extension points: public interfaces annotated with {@code @ExtensionPoint}.
      */
     public ExtensionContextBuilder<T> extensionPoint(Class<?>... types) {
-        extensionPoints.addAll(Arrays.asList(types));
+        extensionPoints.addAll(Arrays.asList(requireNonNull(types, "extension points")));
         return this;
     }
 
     /** Registers an object whose class is annotated with {@code @DefaultImplementation}. */
     public ExtensionContextBuilder<T> defaultImplementation(Object implementation) {
-        return defaultImplementation(implementation, requireImplementation(implementation).getClass());
+        return defaultImplementation(implementation, requireNonNull(implementation, "implementation").getClass());
     }
 
     /** Registers an object together with the annotated class behind it, e.g. the target class of a proxy. */
     public ExtensionContextBuilder<T> defaultImplementation(Object implementation, Class<?> userClass) {
-        return defaultImplementation(AnnotationReader.defaultImplementation(implementation, userClass));
+        return defaultImplementation(AnnotationReader.defaultImplementation(requireNonNull(implementation, "implementation"), requireNonNull(userClass, "user class")));
     }
 
     /**
@@ -58,45 +57,45 @@ public final class ExtensionContextBuilder<T> {
      * are not affected.
      */
     public <E> ExtensionContextBuilder<T> defaultImplementationFor(Class<E> point, E implementation) {
-        Objects.requireNonNull(point, "point");
-        return defaultImplementation(DefaultImplementationDefinition.of(requireImplementation(implementation)).forPoints(point));
+        requireNonNull(point, "point");
+        return defaultImplementation(DefaultImplementationDefinition.of(requireNonNull(implementation, "implementation")).forPoints(point));
     }
 
     /** Registers a default implementation described without annotations. */
     public ExtensionContextBuilder<T> defaultImplementation(DefaultImplementationDefinition definition) {
-        defaultImplementations.add(Objects.requireNonNull(definition, "definition"));
+        defaultImplementations.add(requireNonNull(definition, "definition"));
         return this;
     }
 
     /** Registers an object whose class is annotated with {@code @Ability} and implements {@code Matcher}. */
     public ExtensionContextBuilder<T> ability(Object implementation) {
-        return ability(implementation, requireImplementation(implementation).getClass());
+        return ability(implementation, requireNonNull(implementation, "implementation").getClass());
     }
 
     /** Registers an object together with the annotated class behind it, e.g. the target class of a proxy. */
     public ExtensionContextBuilder<T> ability(Object implementation, Class<?> userClass) {
-        return ability(AnnotationReader.<T>ability(implementation, userClass));
+        return ability(AnnotationReader.<T>ability(requireNonNull(implementation, "implementation"), requireNonNull(userClass, "user class")));
     }
 
     /** Registers an ability described without annotations. */
     public ExtensionContextBuilder<T> ability(AbilityDefinition<T> definition) {
-        abilities.add(Objects.requireNonNull(definition, "definition"));
+        abilities.add(requireNonNull(definition, "definition"));
         return this;
     }
 
     /** Registers an object whose class is annotated with {@code @Business}. */
     public ExtensionContextBuilder<T> business(Object implementation) {
-        return business(implementation, requireImplementation(implementation).getClass());
+        return business(implementation, requireNonNull(implementation, "implementation").getClass());
     }
 
     /** Registers an object together with the annotated class behind it, e.g. the target class of a proxy. */
     public ExtensionContextBuilder<T> business(Object implementation, Class<?> userClass) {
-        return business(AnnotationReader.<T>business(implementation, userClass));
+        return business(AnnotationReader.<T>business(requireNonNull(implementation, "implementation"), requireNonNull(userClass, "user class")));
     }
 
     /** Registers a business described without annotations. */
     public ExtensionContextBuilder<T> business(BusinessDefinition<T> definition) {
-        businesses.add(Objects.requireNonNull(definition, "definition"));
+        businesses.add(requireNonNull(definition, "definition"));
         return this;
     }
 
@@ -118,11 +117,11 @@ public final class ExtensionContextBuilder<T> {
         return this;
     }
 
-    private static Object requireImplementation(Object implementation) {
-        if (implementation == null) {
-            throw new RegistrationException("implementation should not be null");
+    private static <V> V requireNonNull(V value, String name) {
+        if (value == null) {
+            throw new RegistrationException(name + " should not be null");
         }
-        return implementation;
+        return value;
     }
 
     /**

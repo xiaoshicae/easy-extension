@@ -12,6 +12,7 @@ import io.github.xiaoshicae.extension.core.definition.AbilityDefinition;
 import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
 import io.github.xiaoshicae.extension.core.exception.RegistrationException;
+import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -99,27 +100,57 @@ public final class Assembler {
         return points;
     }
 
+    /**
+     * Which default backs which extension point. When an extension point extends another one, a default of the
+     * sub-interface implements both; a default written for the parent itself takes precedence there.
+     */
     private static List<DefaultImplementationInfo> defaults(List<DefaultImplementationDefinition> definitions,
                                                             Map<Class<?>, ExtensionPointInfo> points,
                                                             Map<Class<?>, Registry.DefaultEntry> defaults) {
-        List<DefaultImplementationInfo> infos = new ArrayList<>();
+        List<Registry.DefaultEntry> entries = new ArrayList<>();
         for (DefaultImplementationDefinition definition : definitions) {
             String label = "default implementation [" + definition.implementationClass().getName() + "]";
-            Set<Class<?>> implemented = definition.points().isEmpty()
-                    ? derive(definition.implementationClass(), definition.implementation(), points, label)
-                    : explicit(definition.points(), definition.implementation(), points, label);
+            boolean restricted = !definition.points().isEmpty();
+            Set<Class<?>> implemented = restricted
+                    ? explicit(definition.points(), definition.implementation(), points, label)
+                    : derive(definition.implementationClass(), definition.implementation(), points, label);
             Registry.DefaultEntry entry = new Registry.DefaultEntry(definition.implementation(), definition.implementationClass(),
                     Collections.unmodifiableSet(implemented));
+            entries.add(entry);
             for (Class<?> point : implemented) {
-                Registry.DefaultEntry previous = defaults.put(point, entry);
-                if (previous != null) {
-                    throw new RegistrationException(String.format("extension point [%s] has more than one default implementation: [%s] and [%s]",
-                            point.getName(), previous.userClass().getName(), entry.userClass().getName()));
+                if (restricted || !isInherited(point, implemented)) {
+                    putDefault(defaults, point, entry);
                 }
             }
-            infos.add(new DefaultImplementationInfo(definition.implementationClass(), List.copyOf(implemented)));
         }
-        return infos;
+
+        Map<Class<?>, Registry.DefaultEntry> inherited = new LinkedHashMap<>();
+        for (Registry.DefaultEntry entry : entries) {
+            for (Class<?> point : entry.points()) {
+                if (!defaults.containsKey(point)) {
+                    putDefault(inherited, point, entry);
+                }
+            }
+        }
+        defaults.putAll(inherited);
+
+        return entries.stream()
+                .map(entry -> new DefaultImplementationInfo(entry.userClass(),
+                        entry.points().stream().filter(point -> defaults.get(point) == entry).toList()))
+                .toList();
+    }
+
+    /** Whether the point is only there because another implemented extension point extends it. */
+    private static boolean isInherited(Class<?> point, Set<Class<?>> implemented) {
+        return implemented.stream().anyMatch(other -> other != point && point.isAssignableFrom(other));
+    }
+
+    private static void putDefault(Map<Class<?>, Registry.DefaultEntry> defaults, Class<?> point, Registry.DefaultEntry entry) {
+        Registry.DefaultEntry previous = defaults.putIfAbsent(point, entry);
+        if (previous != null) {
+            throw new RegistrationException(String.format("extension point [%s] has more than one default implementation: [%s] and [%s]",
+                    point.getName(), previous.userClass().getName(), entry.userClass().getName()));
+        }
     }
 
     private static <T> Map<String, Registry.AbilityEntry<T>> abilities(List<AbilityDefinition<T>> definitions,
@@ -303,10 +334,10 @@ public final class Assembler {
                                                  Class<?> explicitType) {
         Map<String, Class<?>> declared = new LinkedHashMap<>();
         for (Registry.AbilityEntry<T> ability : abilities.values()) {
-            addIfKnown(declared, "ability [" + ability.code() + "]", ability.userClass());
+            addIfKnown(declared, "ability [" + ability.code() + "]", ability.matcher(), ability.impl(), ability.userClass());
         }
         for (Registry.BusinessEntry<T> business : businesses.values()) {
-            addIfKnown(declared, "business [" + business.code() + "]", business.userClass());
+            addIfKnown(declared, "business [" + business.code() + "]", business.matcher(), business.impl(), business.userClass());
         }
 
         if (explicitType != null) {
@@ -334,8 +365,9 @@ public final class Assembler {
         return mostSpecific;
     }
 
-    private static void addIfKnown(Map<String, Class<?>> declared, String owner, Class<?> userClass) {
-        Class<?> type = MatcherTypes.matcherParamTypeOf(userClass);
+    private static void addIfKnown(Map<String, Class<?>> declared, String owner, Matcher<?> matcher, Object impl, Class<?> userClass) {
+        // the implementation may be a proxy, whose user class carries the generics; a separate matcher speaks for itself
+        Class<?> type = MatcherTypes.matcherParamTypeOf(matcher == impl ? userClass : matcher.getClass());
         if (type != null) {
             declared.put(owner, type);
         }

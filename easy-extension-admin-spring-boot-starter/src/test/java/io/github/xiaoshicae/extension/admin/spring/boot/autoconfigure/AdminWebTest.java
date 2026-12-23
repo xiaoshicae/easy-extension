@@ -1,0 +1,182 @@
+package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure;
+
+import io.github.xiaoshicae.extension.admin.webfixture.HostApplication;
+import io.github.xiaoshicae.extension.admin.webfixture.OwnMvcConfiguration;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ConfigurableApplicationContext;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The admin module inside a running application, next to the starter in its default (strict) mode.
+ */
+public class AdminWebTest {
+    private static final String ADMIN = "/easy-extension-admin";
+    private static final String BUSINESSES = ADMIN + "/easy-extension-api/businesses";
+    private static final String[] BASIC_AUTH = {
+            "--easy-extension.admin.auth.basic.username=admin", "--easy-extension.admin.auth.basic.password=s3cr3t"};
+
+    /** A running application; requests carry no credentials and no tenant unless given as header name/value pairs. */
+    private record Running(ConfigurableApplicationContext context) implements AutoCloseable {
+        HttpResponse<String> get(String path, String... headers) throws Exception {
+            String port = context.getEnvironment().getProperty("local.server.port");
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+            if (headers.length > 0) {
+                request.headers(headers);
+            }
+            return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        int status(String path, String... headers) throws Exception {
+            return get(path, headers).statusCode();
+        }
+
+        @Override
+        public void close() {
+            context.close();
+        }
+    }
+
+    private static Running start(String... args) {
+        return start(new Class<?>[]{HostApplication.class}, args);
+    }
+
+    private static Running start(Class<?>[] sources, String... args) {
+        List<String> all = new ArrayList<>(List.of(args));
+        all.addAll(List.of("--server.port=0", "--spring.main.banner-mode=off", "--logging.level.root=ERROR"));
+        return new Running(new SpringApplication(sources).run(all.toArray(String[]::new)));
+    }
+
+    private static String[] with(String[] args, String more) {
+        List<String> all = new ArrayList<>(List.of(args));
+        all.add(more);
+        return all.toArray(String[]::new);
+    }
+
+    private static String basic(String credentials) {
+        return "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String startupFailure(String... args) {
+        Throwable cause = assertThrows(Exception.class, () -> start(args).close());
+        while (cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return cause.getMessage();
+    }
+
+    @Test
+    public void testNoSpellingOfThePathGetsAroundAuthentication() throws Exception {
+        try (Running app = start(BASIC_AUTH)) {
+            for (String path : List.of(BUSINESSES, "/easy-extension-admin;x=1/easy-extension-api/businesses",
+                    "/%65asy-extension-admin/easy-extension-api/businesses", ADMIN + "/easy-extension-api;/businesses")) {
+                assertEquals(401, app.status(path), path);
+            }
+            assertEquals("Basic realm=\"Easy Extension Admin\"",
+                    app.get(BUSINESSES).headers().firstValue("WWW-Authenticate").orElse(null));
+            assertEquals(401, app.status(BUSINESSES, "Authorization", basic("admin:wrong")));
+            assertEquals(200, app.status(BUSINESSES, "Authorization", basic("admin:s3cr3t")));
+        }
+    }
+
+    @Test
+    public void testAuthenticationUnderAContextPath() throws Exception {
+        try (Running app = start(with(BASIC_AUTH, "--server.servlet.context-path=/app"))) {
+            assertEquals(401, app.status("/app" + BUSINESSES));
+            assertEquals(200, app.status("/app" + BUSINESSES, "Authorization", basic("admin:s3cr3t")));
+        }
+    }
+
+    @Test
+    public void testAuthenticationUnderAServletPath() throws Exception {
+        try (Running app = start(with(BASIC_AUTH, "--spring.mvc.servlet.path=/mvc"))) {
+            assertEquals(401, app.status("/mvc" + BUSINESSES));
+            assertEquals(200, app.status("/mvc" + BUSINESSES, "Authorization", basic("admin:s3cr3t")));
+        }
+    }
+
+    @Test
+    public void testAuthenticationSurvivesACustomMvcConfiguration() throws Exception {
+        String[] args = with(BASIC_AUTH, "--easy-extension.allow-unknown-business=true");
+        try (Running app = start(new Class<?>[]{HostApplication.class, OwnMvcConfiguration.class}, args)) {
+            assertEquals(401, app.status(BUSINESSES));
+            assertEquals(200, app.status(BUSINESSES, "Authorization", basic("admin:s3cr3t")));
+        }
+    }
+
+    @Test
+    public void testAuthenticationLeavesTheHostApplicationAlone() throws Exception {
+        try (Running app = start(BASIC_AUTH)) {
+            assertEquals(200, app.status("/host", "X-Tenant", "known"));
+        }
+    }
+
+    @Test
+    public void testAdminWorksWithoutAMatchingBusinessInStrictMode() throws Exception {
+        try (Running app = start()) {
+            assertEquals(302, app.status(ADMIN));
+            assertEquals(200, app.status(ADMIN + "/easy-extension-admin-ui/latest/index.html"));
+            assertEquals(200, app.status(BUSINESSES));
+            // everything else is still bound, also the host's own endpoints below the admin path
+            assertEquals(500, app.status("/host"));
+            assertEquals(500, app.status(ADMIN + "/host"));
+        }
+    }
+
+    @Test
+    public void testAdminWorksUnderACustomPath() throws Exception {
+        for (String path : List.of("/ops", "ops")) {
+            try (Running app = start("--easy-extension.admin.path=" + path)) {
+                assertEquals(200, app.status("/ops/easy-extension-api/businesses"), path);
+                assertEquals(200, app.status("/ops/easy-extension-admin-ui/latest/index.html"), path);
+            }
+        }
+    }
+
+    @Test
+    public void testFaviconBelongsToTheHostApplication() throws Exception {
+        try (Running app = start()) {
+            assertEquals("host favicon", app.get("/favicon.ico", "X-Tenant", "known").body().strip());
+        }
+    }
+
+    @Test
+    public void testInvalidPagingIsABadRequest() throws Exception {
+        try (Running app = start()) {
+            HttpResponse<String> negative = app.get(BUSINESSES + "?offset=-1");
+            assertEquals(400, negative.statusCode());
+            assertTrue(negative.body().contains("offset should not be negative"), negative.body());
+
+            HttpResponse<String> notANumber = app.get(BUSINESSES + "?offset=abc");
+            assertEquals(400, notANumber.statusCode());
+            assertTrue(notANumber.body().contains("invalid value for parameter offset"), notANumber.body());
+
+            HttpResponse<String> beyondTheEnd = app.get(BUSINESSES + "?offset=1000");
+            assertEquals(200, beyondTheEnd.statusCode());
+            assertTrue(beyondTheEnd.body().contains("\"data\":[]"), beyondTheEnd.body());
+        }
+    }
+
+    @Test
+    public void testBlankCredentialsDisableBasicAuthentication() throws Exception {
+        try (Running app = start("--easy-extension.admin.auth.basic.username=", "--easy-extension.admin.auth.basic.password=")) {
+            assertEquals(200, app.status(BUSINESSES));
+        }
+    }
+
+    @Test
+    public void testHalfConfiguredCredentialsFailTheStartup() {
+        assertEquals("password must not be empty", startupFailure("--easy-extension.admin.auth.basic.username=admin"));
+        assertEquals("username must not be empty", startupFailure("--easy-extension.admin.auth.basic.password=s3cr3t"));
+    }
+}

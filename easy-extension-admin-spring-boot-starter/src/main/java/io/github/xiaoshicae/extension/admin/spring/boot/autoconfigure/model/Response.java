@@ -45,7 +45,7 @@ public class Response<T> {
     /**
      * @deprecated Use {@link #fail(String)} instead. Kept for backward compatibility.
      */
-    @Deprecated
+    @Deprecated(since = "5.1.0", forRemoval = true)
     public static Response<Void> Fail(String msg) {
         return fail(msg);
     }

@@ -47,7 +47,7 @@ public class EasyExtensionAdminAPI {
     /**
      * Get a paginated list of extension points.
      *
-     * @param offset starting index (0-based)
+     * @param offset starting index (0-based), not negative
      * @param limit  number of items to return (capped at {@value Consts#DEFAULT_MAX_PAGINATION_LIMIT})
      * @return paginated list of extension points
      */
@@ -55,17 +55,13 @@ public class EasyExtensionAdminAPI {
     public Response<List<ExtensionPointInfo>> getExtensionPoints(
             @RequestParam(value = "offset", defaultValue = "0") int offset,
             @RequestParam(value = "limit", defaultValue = "50") int limit) {
-        int cappedLimit = Math.min(Math.max(limit, 1), Consts.DEFAULT_MAX_PAGINATION_LIMIT);
-        List<ExtensionPointInfo> all = extensionInfoService.getAllExtensionPoints();
-        int fromIndex = Math.min(offset, all.size());
-        int toIndex = Math.min(fromIndex + cappedLimit, all.size());
-        return Response.OK(all.subList(fromIndex, toIndex), all.size());
+        return page(extensionInfoService.getAllExtensionPoints(), offset, limit);
     }
 
     /**
      * Get a paginated list of abilities.
      *
-     * @param offset starting index (0-based)
+     * @param offset starting index (0-based), not negative
      * @param limit  number of items to return (capped at {@value Consts#DEFAULT_MAX_PAGINATION_LIMIT})
      * @return paginated list of abilities
      */
@@ -73,17 +69,13 @@ public class EasyExtensionAdminAPI {
     public Response<List<AbilityInfo>> getAbilities(
             @RequestParam(value = "offset", defaultValue = "0") int offset,
             @RequestParam(value = "limit", defaultValue = "50") int limit) {
-        int cappedLimit = Math.min(Math.max(limit, 1), Consts.DEFAULT_MAX_PAGINATION_LIMIT);
-        List<AbilityInfo> all = extensionInfoService.getAllAbilities();
-        int fromIndex = Math.min(offset, all.size());
-        int toIndex = Math.min(fromIndex + cappedLimit, all.size());
-        return Response.OK(all.subList(fromIndex, toIndex), all.size());
+        return page(extensionInfoService.getAllAbilities(), offset, limit);
     }
 
     /**
      * Get a paginated list of businesses.
      *
-     * @param offset starting index (0-based)
+     * @param offset starting index (0-based), not negative
      * @param limit  number of items to return (capped at {@value Consts#DEFAULT_MAX_PAGINATION_LIMIT})
      * @return paginated list of businesses
      */
@@ -91,20 +83,22 @@ public class EasyExtensionAdminAPI {
     public Response<List<BusinessInfo>> getBusinesses(
             @RequestParam(value = "offset", defaultValue = "0") int offset,
             @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        return page(extensionInfoService.getAllBusiness(), offset, limit);
+    }
+
+    private static <T> Response<List<T>> page(List<T> all, int offset, int limit) {
+        if (offset < 0) {
+            throw new IllegalArgumentException("offset should not be negative");
+        }
         int cappedLimit = Math.min(Math.max(limit, 1), Consts.DEFAULT_MAX_PAGINATION_LIMIT);
-        List<BusinessInfo> all = extensionInfoService.getAllBusiness();
-        int fromIndex = Math.min(offset, all.size());
-        int toIndex = Math.min(fromIndex + cappedLimit, all.size());
-        return Response.OK(all.subList(fromIndex, toIndex), all.size());
+        int from = Math.min(offset, all.size());
+        int to = Math.min(from + cappedLimit, all.size());
+        return Response.OK(all.subList(from, to), all.size());
     }
 
     /**
-     * Manually trigger cache invalidation.
-     * <p>
-     * This is useful when extension points, abilities, or businesses are registered
-     * at runtime after the initial application startup. The cache will be automatically
-     * invalidated on the next request.
-     * </p>
+     * Drops the cached class information, so that sources edited while the application runs are read again. The
+     * extension points, abilities and businesses themselves are fixed once the extension context is built.
      *
      * @return success response
      */
