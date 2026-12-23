@@ -1,6 +1,6 @@
 # 测试规范
 
-> 项目使用 **JUnit 5 (Jupiter) + Mockito**。已有 38 个测试,保持现有风格。
+> 项目使用 **JUnit 5 (Jupiter) + Mockito**。保持现有风格。
 
 ## 框架
 
@@ -12,43 +12,29 @@
 
 | 类型 | 规则 | 示例 |
 |---|---|---|
-| 测试类 | 被测类名 + **`Test` 后缀**(单数) | `DefaultExtContextTest` |
-| 测试方法 | `testXxx()`,`Xxx` 描述行为 | `testRegisterExtensionPoint()` |
+| 测试类 | 被测类名 + **`Test` 后缀**(单数) | `AssemblyEdgeCasesTest` |
+| 测试方法 | `testXxx()`,`Xxx` 描述行为 | `testParentKeepsItsOwnDefault()` |
 
 **不要**用 `Tests`(复数)、`*IT`(集成测试)、`Spec`(BDD)、或 `should_*` 风格 —— 与现有不一致。
 
 ## 测试结构
 
-参考 `DefaultExtContextTest`:
+参考 `AssemblyEdgeCasesTest`:
 
 ```java
-package io.github.xiaoshicae.extension.core;
-
-import io.github.xiaoshicae.extension.core.exception.RegistrationException;
-import org.junit.jupiter.api.*;
-
-import static org.junit.jupiter.api.Assertions.*;
-
-public class DefaultExtContextTest {
+public class AssemblyEdgeCasesTest {
 
     @Test
-    public void testRegisterExtensionPoint() throws Exception {
-        // 1. 构造被测对象
-        DefaultExtensionContext<Object> context = new DefaultExtensionContext<>(true, true);
-
-        // 2. 异常路径(用 assertThrows + 断言异常 message)
-        RegistrationException e = assertThrows(
-            RegistrationException.class,
-            () -> context.registerExtensionPoint(null)
-        );
-        assertEquals("clazz should not be null", e.getMessage());
-
-        // 3. 正常路径(直接调用,无异常即通过)
-        interface ExtensionPoint1 {}
-        context.registerExtensionPoint(ExtensionPoint1.class);
+    public void testNullsAreRegistrationErrors() {
+        // 异常路径:用 assertThrows + 断言异常 message
+        RegistrationException e = assertThrows(RegistrationException.class,
+                () -> ExtensionContext.builder().ability(null, Object.class));
+        assertEquals("implementation should not be null", e.getMessage());
     }
 }
 ```
+
+涉及 HTTP 路径、过滤器、拦截器的行为,用真实启动的应用测试(参考 `AdminWebTest`),不要只测单个类。
 
 ## 强制要求
 
@@ -56,8 +42,8 @@ public class DefaultExtContextTest {
 
 ```java
 // ✅ 正确:同时断言异常类型 + message
-RegistrationException e = assertThrows(RegistrationException.class, () -> ctx.foo(null));
-assertEquals("clazz should not be null", e.getMessage());
+RegistrationException e = assertThrows(RegistrationException.class, () -> builder.build());
+assertEquals("ability [a] already registered", e.getMessage());
 
 // ❌ 不够:只断言异常类型,message 改了测试还能过
 assertThrows(RegistrationException.class, () -> ctx.foo(null));

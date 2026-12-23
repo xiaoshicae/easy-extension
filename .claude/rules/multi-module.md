@@ -22,7 +22,7 @@
 ```
 
 **独立子项目**(不在 Maven 根模块声明里):
-- `easy-extension-intellij-plugin` — Gradle / Kotlin,IDE 插件,完全独立
+- `easy-extension-intellij-plugin` — Gradle / Java,IDE 插件,完全独立
 - `easy-extension-admin-ui-frontend` — npm / React,管理后台 UI
 
 ## 强制依赖规则
@@ -32,9 +32,9 @@
 | 模块 | 可依赖 |
 |---|---|
 | `easy-extension-core` | 仅 JDK + slf4j-api |
-| `easy-extension-annotation-processor` | JDK + javaparser(注解处理时编译期工具) |
+| `easy-extension-annotation-processor` | 仅 JDK(core 为 provided) |
 | `easy-extension-spring-boot-starter` | core + spring-boot-starter |
-| `easy-extension-admin-spring-boot-starter` | core + spring-boot-starter-web + spring-boot-starter |
+| `easy-extension-admin-spring-boot-starter` | core + spring-boot-starter-web / validation + javaparser(测试可依赖 `easy-extension-spring-boot-starter`) |
 
 ### 禁止的依赖方向
 
@@ -77,7 +77,7 @@ done
 ```xml
 <!-- pom.xml (root) -->
 <properties>
-    <easy-extension.version>3.3.6</easy-extension.version>
+    <easy-extension.version>5.0.0</easy-extension.version>
 </properties>
 
 <dependencyManagement>

@@ -11,7 +11,7 @@
 | 内部默认实现 | **`Default` 前缀**,放在 `core.internal` | `DefaultExtensionContext` |
 | 异常 | **`Exception` 后缀**,全部 unchecked | `RegistrationException`, `ResolutionException` |
 | Spring FactoryBean | **`FactoryBean` 后缀** | `FirstMatchedExtensionFactoryBean` |
-| 测试类 | **`Test` 后缀**(单数,**不要** `Tests`) | `DefaultExtContextTest` |
+| 测试类 | **`Test` 后缀**(单数,**不要** `Tests`) | `DefaultImplementationTest` |
 | 测试方法 | `testXxx()` | `testRegisterExtensionPoint()` |
 
 ## 包结构(`easy-extension-core`)

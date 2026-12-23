@@ -8,16 +8,16 @@
 - **JDK**: 21
 - **Spring**: Spring Boot 4.0.5 / Spring 7.0.6
 - **发布**: Maven Central — `io.github.xiaoshicae:easy-extension-*`
-- **当前版本**: 见根 `pom.xml` 的 `<version>` 与 `<easy-extension.version>`(`release/4.0` 分支正在进行 4.0 重写,版本号待 `/release-prep` 同步;设计见 `doc/design-4.0.md`)
+- **当前版本**: 见根 `pom.xml` 的 `<version>` 与 `<easy-extension.version>`,只由 `/release-prep` 修改
 
 ### 模块拓扑
 
 | 模块 | 类型 | 角色 |
 |---|---|---|
 | `easy-extension-core` | Maven | 框架核心,仅依赖 JDK + slf4j-api |
-| `easy-extension-annotation-processor` | Maven | 编译期 APT,javaparser |
+| `easy-extension-annotation-processor` | Maven | 编译期 APT,零依赖 |
 | `easy-extension-spring-boot-starter` | Maven | Spring 集成(依赖 core) |
-| `easy-extension-admin-spring-boot-starter` | Maven | 管理后台(依赖 core + spring-web) |
+| `easy-extension-admin-spring-boot-starter` | Maven | 管理后台(依赖 core + spring-web + javaparser) |
 | `easy-extension-admin-ui-frontend` | npm / React | 后台前端,作为 webjar 嵌入 admin-starter |
 | `easy-extension-intellij-plugin` | Gradle / Java | IDE 插件(IntelliJ Platform),独立发布到 JetBrains Marketplace |
 
