@@ -6,7 +6,6 @@ import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Describes an ability without annotations, for programmatic assembly. Codes in {@link #requires} and
@@ -34,7 +33,9 @@ public final class AbilityDefinition<T> {
         if (code == null || code.isBlank()) {
             throw new RegistrationException("ability code should not be blank");
         }
-        Objects.requireNonNull(implementation, "implementation");
+        if (implementation == null) {
+            throw new RegistrationException("implementation should not be null");
+        }
         return new AbilityDefinition<>(code, matcher, implementation);
     }
 
@@ -42,20 +43,30 @@ public final class AbilityDefinition<T> {
      * The user's class, when {@code implementation} is a proxy of it (extension points are derived from this class).
      */
     public AbilityDefinition<T> implementationClass(Class<?> implementationClass) {
-        this.implementationClass = Objects.requireNonNull(implementationClass, "implementationClass");
+        if (implementationClass == null) {
+            throw new RegistrationException("implementation class should not be null");
+        }
+        this.implementationClass = implementationClass;
         return this;
     }
 
     /** Codes of abilities that must be mounted together with this one. */
     public AbilityDefinition<T> requires(String... abilityCodes) {
-        Collections.addAll(requires, abilityCodes);
+        Collections.addAll(requires, requireCodes(abilityCodes));
         return this;
     }
 
     /** Codes of abilities that must not be mounted together with this one. */
     public AbilityDefinition<T> excludes(String... abilityCodes) {
-        Collections.addAll(excludes, abilityCodes);
+        Collections.addAll(excludes, requireCodes(abilityCodes));
         return this;
+    }
+
+    private static String[] requireCodes(String[] abilityCodes) {
+        if (abilityCodes == null) {
+            throw new RegistrationException("ability codes should not be null");
+        }
+        return abilityCodes;
     }
 
     /** The unique code. */

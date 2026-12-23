@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -e
 
 # Always output to 'latest' directory to avoid version mismatch issues

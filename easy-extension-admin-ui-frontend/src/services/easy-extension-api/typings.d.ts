@@ -2,16 +2,6 @@
 /* eslint-disable */
 
 declare namespace API {
-  type MatcherParamInfo = {
-    // null when the matcher parameter type cannot be derived (no Matcher<T> generics, no configured type)
-    classInfo: ClassInfo | null;
-  };
-
-  type DefaultImplInfo = {
-    // one class may back several extension points; extension points with a framework-provided no-op default are not listed
-    classInfos: Array<ClassInfo>;
-  };
-
   type ExtensionPointInfo = {
     id: string;
     classInfo: ClassInfo;

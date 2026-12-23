@@ -20,4 +20,7 @@ public record ClassMetadata(
         String javadoc,
         Map<String, Object> annotationAttributes
 ) {
+    ClassMetadata withSourceCode(String newSourceCode) {
+        return new ClassMetadata(className, qualifiedName, annotationType, newSourceCode, javadoc, annotationAttributes);
+    }
 }

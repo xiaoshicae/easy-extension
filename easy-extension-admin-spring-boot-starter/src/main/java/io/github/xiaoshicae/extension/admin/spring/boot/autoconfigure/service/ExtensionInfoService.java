@@ -1,6 +1,5 @@
 package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.service;
 
-
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.model.AbilityInfo;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.model.BusinessInfo;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.model.ClassInfo;
@@ -10,7 +9,6 @@ import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.model.Exte
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.model.MatcherParamInfo;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.properties.EasyExtensionAdminConfigurationProperties;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.ClassUtils;
-import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.ClassUtils.ClassInfoResult;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.MetadataJsonReader;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.SourceCodeReader;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
@@ -18,206 +16,132 @@ import io.github.xiaoshicae.extension.core.catalog.ExtensionCatalog;
 import io.github.xiaoshicae.extension.core.catalog.MountInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.event.ContextRefreshedEvent;
-import org.springframework.context.event.EventListener;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
+import java.util.Properties;
 
 /**
- * Service that extracts extension point, ability, and business information from the extension context.
- * <p>
- * All list results are cached after the first computation to avoid repeated JavaParser invocations.
- * Cache is automatically invalidated when the Spring context is refreshed.
- * </p>
+ * The {@link ExtensionCatalog} as the admin UI shows it, with sources and comments. Computed on first use and kept,
+ * because the catalog never changes.
  */
 public class ExtensionInfoService {
     private static final Logger logger = LoggerFactory.getLogger(ExtensionInfoService.class);
-    private static final String[] prefixes = new String[]{"/**", "*/", "*", "//"};
-
-    private static final int MAX_WALK_DEPTH = 12;
-    private static final String[] SRC_ROOTS = {"src/main/java", "src/main/kotlin", "src"};
-    private static final Set<String> PROJECT_ROOT_MARKERS = Set.of(
-            "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts");
+    private static final String POM_PROPERTIES =
+            "/META-INF/maven/io.github.xiaoshicae/easy-extension-admin-spring-boot-starter/pom.properties";
+    private static final String UNKNOWN_VERSION = "dev";
 
     private final ExtensionContext<?> context;
-    private final SourceCodeReader sourceCodeReader;
-    private final MetadataJsonReader metadataReader;
     private final EasyExtensionAdminConfigurationProperties properties;
+    private final ClassInfoResolver classInfos;
+    private Snapshot snapshot;
 
-    // Cache for ClassInfo objects to avoid repeated JavaParser invocations
-    private final Map<Class<?>, ClassInfo> classInfoCache = new ConcurrentHashMap<>();
-    // Single-entry lazy caches; computeIfAbsent guarantees one-shot computation per key.
-    private static final String KEY_EXT_POINTS = "extensionPoints";
-    private static final String KEY_ABILITIES = "abilities";
-    private static final String KEY_BUSINESSES = "businesses";
-    private static final String KEY_DEFAULT_IMPL = "defaultImpl";
-    private final Map<String, Object> resultCache = new ConcurrentHashMap<>();
-
-    public ExtensionInfoService(ExtensionContext<?> context, SourceCodeReader sourceCodeReader,
-                               MetadataJsonReader metadataReader, EasyExtensionAdminConfigurationProperties properties) {
-        this.context = context;
-        this.sourceCodeReader = sourceCodeReader;
-        this.metadataReader = metadataReader;
-        this.properties = properties;
+    private record Snapshot(List<ExtensionPointInfo> extensionPoints, List<AbilityInfo> abilities,
+                            List<BusinessInfo> businesses, DefaultImplInfo defaultImplementations) {
     }
 
-    /**
-     * Automatically invalidate all caches when the application context is refreshed
-     * (e.g., after a hot-reload).
-     */
-    @EventListener(ContextRefreshedEvent.class)
-    public void onContextRefreshed() {
-        logger.info("Context refreshed, invalidating admin info cache");
-        invalidateCache();
+    public ExtensionInfoService(ExtensionContext<?> context, SourceCodeReader sourceCodeReader,
+                                MetadataJsonReader metadataReader, EasyExtensionAdminConfigurationProperties properties) {
+        this.context = context;
+        this.properties = properties;
+        this.classInfos = new ClassInfoResolver(sourceCodeReader, metadataReader);
     }
 
     public ConfigInfo getConfigInfo() {
-        return new ConfigInfo(properties.getDocUrl(), resolveFrameworkVersion());
+        return new ConfigInfo(properties.getDocUrl(), frameworkVersion());
     }
 
-    private String resolveFrameworkVersion() {
-        try {
-            java.util.Properties props = new java.util.Properties();
-            var stream = ExtensionInfoService.class.getResourceAsStream(
-                    "/META-INF/maven/io.github.xiaoshicae/easy-extension-admin-spring-boot-starter/pom.properties");
-            if (stream != null) {
-                props.load(stream);
-                stream.close();
-                return props.getProperty("version", "dev");
-            }
-        } catch (Exception ignored) {
-        }
-        return "dev";
-    }
-
-    public MatcherParamInfo getMatcherParamInfo() {
-        Class<?> type = catalog().matcherParamType();
-        return new MatcherParamInfo(type == null ? null : resolveClassInfo(type));
+    public synchronized MatcherParamInfo getMatcherParamInfo() {
+        Class<?> type = context.catalog().matcherParamType();
+        return new MatcherParamInfo(type == null ? null : classInfos.resolve(type));
     }
 
     public DefaultImplInfo getDefaultImplInfo() {
-        return cached(KEY_DEFAULT_IMPL, () -> new DefaultImplInfo(catalog().defaultImplementations().stream()
-                .map(d -> resolveClassInfo(d.implementationClass())).toList()));
-    }
-
-    private ExtensionCatalog catalog() {
-        return context.catalog();
+        return snapshot().defaultImplementations();
     }
 
     public List<ExtensionPointInfo> getAllExtensionPoints() {
-        return cached(KEY_EXT_POINTS, this::computeAllExtensionPoints);
+        return snapshot().extensionPoints();
     }
 
     public List<AbilityInfo> getAllAbilities() {
-        return cached(KEY_ABILITIES, this::computeAllAbilities);
+        return snapshot().abilities();
     }
 
     public List<BusinessInfo> getAllBusiness() {
-        return cached(KEY_BUSINESSES, this::computeAllBusiness);
-    }
-
-    @SuppressWarnings("unchecked")
-    private <T> T cached(String key, Supplier<T> supplier) {
-        return (T) resultCache.computeIfAbsent(key, k -> supplier.get());
+        return snapshot().businesses();
     }
 
     /**
-     * Invalidate all cached data. Called automatically on context refresh,
-     *.
+     * Reads sources and comments again on the next request.
      */
-    public void invalidateCache() {
-        classInfoCache.clear();
-        sourceCodeReader.clearCache();
-        metadataReader.reload();
-        resultCache.clear();
-    }
-
-    private List<ExtensionPointInfo> computeAllExtensionPoints() {
-        ExtensionCatalog catalog = catalog();
-        List<ExtensionPointInfo> result = new ArrayList<>();
-        for (var point : catalog.extensionPoints()) {
-            Class<?> type = point.type();
-            String defaultImplCode = catalog.defaultImplementations().stream()
-                    .filter(d -> d.extensionPoints().contains(type))
-                    .findFirst()
-                    .map(d -> ClassUtils.transformSourceCodeWithInterface(
-                            resolveClassInfo(d.implementationClass()).sourceCode(), type))
-                    .orElse("");
-            result.add(new ExtensionPointInfo(resolveClassInfo(type), defaultImplCode, point.scenarios(), point.version()));
-        }
-        return sortByConfiguredOrder(result, properties.getExtensionPointOrder());
+    public synchronized void invalidateCache() {
+        classInfos.clear();
+        snapshot = null;
     }
 
     /**
-     * Sort extension point info list according to the configured display order.
-     * Items matching the order list come first (in the specified order),
-     * unlisted items are appended at the end in their original order.
+     * @deprecated nothing is cached before the context is refreshed; use {@link #invalidateCache()}.
      */
-    private List<ExtensionPointInfo> sortByConfiguredOrder(List<ExtensionPointInfo> list, List<String> order) {
-        if (order == null || order.isEmpty()) {
-            return list;
-        }
-
-        // Build index map: simpleName/fullName -> position
-        Map<String, Integer> orderIndex = new HashMap<>();
-        for (int i = 0; i < order.size(); i++) {
-            orderIndex.put(order.get(i), i);
-        }
-
-        List<ExtensionPointInfo> ordered = new ArrayList<>();
-        List<ExtensionPointInfo> unordered = new ArrayList<>();
-
-        for (ExtensionPointInfo info : list) {
-            String simpleName = info.classInfo().name();
-            String fullName = info.classInfo().fullName();
-            if (orderIndex.containsKey(simpleName) || orderIndex.containsKey(fullName)) {
-                ordered.add(info);
-            } else {
-                unordered.add(info);
-            }
-        }
-
-        // Sort the matched items by their configured position
-        ordered.sort((a, b) -> {
-            int posA = getOrderPosition(a, orderIndex);
-            int posB = getOrderPosition(b, orderIndex);
-            return Integer.compare(posA, posB);
-        });
-
-        ordered.addAll(unordered);
-        return ordered;
+    @Deprecated(since = "5.1.0", forRemoval = true)
+    public void onContextRefreshed() {
+        invalidateCache();
     }
 
-    private int getOrderPosition(ExtensionPointInfo info, Map<String, Integer> orderIndex) {
-        Integer pos = orderIndex.get(info.classInfo().name());
-        if (pos != null) return pos;
-        pos = orderIndex.get(info.classInfo().fullName());
-        return pos != null ? pos : Integer.MAX_VALUE;
+    /** Under the same lock as {@link #invalidateCache()}: a refresh must not be undone by a computation it overtook. */
+    private synchronized Snapshot snapshot() {
+        if (snapshot == null) {
+            ExtensionCatalog catalog = context.catalog();
+            snapshot = new Snapshot(extensionPoints(catalog), abilities(catalog), businesses(catalog),
+                    new DefaultImplInfo(catalog.defaultImplementations().stream()
+                            .map(d -> classInfos.resolve(d.implementationClass())).toList()));
+        }
+        return snapshot;
     }
 
-    private List<AbilityInfo> computeAllAbilities() {
-        return catalog().abilities().stream()
-                .map(a -> new AbilityInfo(a.code(), a.extensionPoints().stream().map(Class::getName).toList(),
-                        resolveClassInfo(a.implementationClass())))
+    private List<ExtensionPointInfo> extensionPoints(ExtensionCatalog catalog) {
+        List<String> order = properties.getExtensionPointOrder() == null ? List.of() : properties.getExtensionPointOrder();
+        return catalog.extensionPoints().stream()
+                .map(point -> new ExtensionPointInfo(classInfos.resolve(point.type()), defaultImplCode(catalog, point.type()),
+                        point.scenarios(), point.version()))
+                .sorted(Comparator.comparingInt(point -> position(point.classInfo(), order)))
+                .toList();
+    }
+
+    private String defaultImplCode(ExtensionCatalog catalog, Class<?> point) {
+        return catalog.defaultImplementations().stream()
+                .filter(d -> d.extensionPoints().contains(point))
+                .findFirst()
+                .map(d -> ClassUtils.transformSourceCodeWithInterface(classInfos.resolve(d.implementationClass()).sourceCode(),
+                        d.implementationClass().getSimpleName(), point))
+                .orElse("");
+    }
+
+    /** Position in the configured order, by simple or full name; what is not listed comes last. */
+    private static int position(ClassInfo point, List<String> order) {
+        int position = order.indexOf(point.name());
+        if (position < 0) {
+            position = order.indexOf(point.fullName());
+        }
+        return position < 0 ? Integer.MAX_VALUE : position;
+    }
+
+    private List<AbilityInfo> abilities(ExtensionCatalog catalog) {
+        return catalog.abilities().stream()
+                .map(a -> new AbilityInfo(a.code(), names(a.extensionPoints()), classInfos.resolve(a.implementationClass())))
                 .toList();
     }
 
     /**
-     * {@code priority} is the position in the business' resolution order (0 = highest), so the existing UI
-     * keeps its "smaller wins" reading; the business itself sits where {@code Self} is declared.
+     * {@code priority} is the position in the resolution order of the business (0 = highest); the business itself sits
+     * where {@code Self} is declared.
      */
-    private List<BusinessInfo> computeAllBusiness() {
+    private List<BusinessInfo> businesses(ExtensionCatalog catalog) {
         List<BusinessInfo> result = new ArrayList<>();
-        for (var business : catalog().businesses()) {
+        for (var business : catalog.businesses()) {
             int selfPosition = 0;
             List<BusinessInfo.UsedAbility> used = new ArrayList<>();
             List<MountInfo> mounts = business.mounts();
@@ -228,204 +152,27 @@ public class ExtensionInfoService {
                     used.add(new BusinessInfo.UsedAbility(mounts.get(i).abilityCode(), i));
                 }
             }
-            result.add(new BusinessInfo(business.code(), selfPosition, used,
-                    business.extensionPoints().stream().map(Class::getName).toList(),
-                    resolveClassInfo(business.implementationClass())));
+            result.add(new BusinessInfo(business.code(), selfPosition, used, names(business.extensionPoints()),
+                    classInfos.resolve(business.implementationClass())));
         }
-        return result;
+        return List.copyOf(result);
     }
 
-    private ClassInfo resolveClassInfo(Class<?> clazz) {
-        return classInfoCache.computeIfAbsent(clazz, this::computeClassInfo);
+    private static List<String> names(List<Class<?>> types) {
+        return types.stream().map(Class::getName).toList();
     }
 
-    /**
-     * Resolve source code and javadoc for a class via the following fallback chain:
-     * <ol>
-     *   <li>metadata.json (generated by the annotation processor at compile time)</li>
-     *   <li>sources.jar on the classpath</li>
-     *   <li>filesystem walk (development-time only)</li>
-     *   <li>reflection-based synthetic source</li>
-     * </ol>
-     * Comments are resolved independently — preferring metadata javadoc even when the source itself
-     * came from a different layer.
-     */
-    private ClassInfo computeClassInfo(Class<?> clazz) {
-        String name = clazz.getSimpleName();
-        String fullName = clazz.getName();
-
-        MetadataJsonReader.MetadataEntry metadataEntry = metadataReader.findByQualifiedName(fullName);
-
-        if (metadataEntry != null && !metadataEntry.getSourceCode().isEmpty()) {
-            String fullSource = metadataEntry.getSourceCode();
-            String comment = metadataEntry.getJavadoc().isEmpty()
-                    ? parseJavadocComment(ClassUtils.parseClassInfo(fullSource).getComment())
-                    : metadataEntry.getJavadoc();
-            logger.debug("[computeClassInfo] {} <- metadata.json ({} chars)", name, fullSource.length());
-            return new ClassInfo(name, fullName, fullSource, comment);
-        }
-
-        String sourceCode = sourceCodeReader.readSourceCode(clazz);
-        boolean sourceFromClasspath = !sourceCode.isEmpty();
-        if (sourceFromClasspath) {
-            logger.debug("[computeClassInfo] {} <- sources.jar ({} chars)", name, sourceCode.length());
-        } else {
-            sourceCode = readSourceFromFileSystem(fullName, clazz);
-            if (sourceCode != null) {
-                logger.debug("[computeClassInfo] {} <- filesystem ({} chars)", name, sourceCode.length());
-            } else {
-                sourceCode = ClassUtils.classInfoToString(clazz);
-                logger.debug("[computeClassInfo] {} <- reflection ({} chars)", name, sourceCode.length());
+    private static String frameworkVersion() {
+        try (InputStream in = ExtensionInfoService.class.getResourceAsStream(POM_PROPERTIES)) {
+            if (in == null) {
+                return UNKNOWN_VERSION;
             }
-        }
-
-        ClassInfoResult parsedInfo = ClassUtils.parseClassInfo(sourceCode);
-
-        // Comment: metadata javadoc → parsed javadoc → method summary (only when source itself was synthesized)
-        String comment;
-        if (metadataEntry != null && !metadataEntry.getJavadoc().isEmpty()) {
-            comment = metadataEntry.getJavadoc();
-        } else {
-            comment = parseJavadocComment(parsedInfo.getComment());
-            if (comment.isEmpty() && !sourceFromClasspath) {
-                comment = generateMethodSummary(clazz);
-            }
-        }
-
-        return new ClassInfo(name, fullName, parsedInfo.getSourceCode(), comment);
-    }
-
-    /**
-     * Generate a brief description from the class's declared public, non-default, non-synthetic methods.
-     */
-    private String generateMethodSummary(Class<?> clazz) {
-        List<String> methodNames = new ArrayList<>();
-        for (java.lang.reflect.Method m : clazz.getDeclaredMethods()) {
-            if (java.lang.reflect.Modifier.isPublic(m.getModifiers()) && !m.isDefault() && !m.isSynthetic()) {
-                methodNames.add(m.getName() + "()");
-            }
-        }
-        if (methodNames.isEmpty()) {
-            return "";
-        }
-        return "定义了 " + methodNames.size() + " 个方法: " + String.join(", ", methodNames);
-    }
-
-    /**
-     * Try to locate the original source file on disk. Search order:
-     * <ol>
-     *   <li>Module root derived from the class's own CodeSource (independent of CWD)</li>
-     *   <li>Walk up from CWD, stopping at a project-root marker</li>
-     *   <li>Scan CWD's first-level subdirectories (multi-module case)</li>
-     * </ol>
-     * Returns {@code null} if no source file could be found — typical in production fat-jar
-     * deployments where the metadata.json route should already have handled it.
-     */
-    private String readSourceFromFileSystem(String qualifiedName, Class<?> clazz) {
-        String relativePath = qualifiedName.replace('.', '/') + ".java";
-
-        Path codeSourceDir = resolveCodeSourceDir(clazz);
-        if (codeSourceDir != null) {
-            String content = walkUpForSource(codeSourceDir, relativePath);
-            if (content != null) return content;
-        }
-
-        Path cwd = Path.of("").toAbsolutePath();
-        String content = walkUpForSource(cwd, relativePath);
-        if (content != null) return content;
-
-        content = scanSubdirsForSource(cwd, relativePath);
-        if (content != null) return content;
-
-        logger.debug("[fsSearch] NOT FOUND: {}", qualifiedName);
-        return null;
-    }
-
-    private Path resolveCodeSourceDir(Class<?> clazz) {
-        try {
-            var cs = clazz.getProtectionDomain().getCodeSource();
-            if (cs == null || cs.getLocation() == null) return null;
-            // Path.of() throws for jar:/nested: URLs (fat-jar deployments) — caller falls through.
-            return Path.of(cs.getLocation().toURI());
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private String walkUpForSource(Path start, String relativePath) {
-        Path dir = start;
-        for (int depth = 0; dir != null && depth < MAX_WALK_DEPTH; depth++) {
-            String content = tryReadSource(dir, relativePath);
-            if (content != null) {
-                logger.debug("[fsSearch] FOUND {} at depth {} from {}", relativePath, depth, start);
-                return content;
-            }
-            if (hasProjectRootMarker(dir)) break;
-            dir = dir.getParent();
-        }
-        return null;
-    }
-
-    private String scanSubdirsForSource(Path baseDir, String relativePath) {
-        try (var entries = Files.newDirectoryStream(baseDir)) {
-            for (Path entry : entries) {
-                if (Files.isDirectory(entry)) {
-                    String content = tryReadSource(entry, relativePath);
-                    if (content != null) {
-                        logger.debug("[fsSearch] FOUND {} in subdir {}", relativePath, entry);
-                        return content;
-                    }
-                }
-            }
+            Properties pom = new Properties();
+            pom.load(in);
+            return pom.getProperty("version", UNKNOWN_VERSION);
         } catch (IOException e) {
-            // ignore
+            logger.debug("[Easy Extension] cannot read {}", POM_PROPERTIES, e);
+            return UNKNOWN_VERSION;
         }
-        return null;
-    }
-
-    private boolean hasProjectRootMarker(Path dir) {
-        for (String marker : PROJECT_ROOT_MARKERS) {
-            if (Files.exists(dir.resolve(marker))) return true;
-        }
-        return false;
-    }
-
-    private String tryReadSource(Path baseDir, String relativePath) {
-        for (String srcRoot : SRC_ROOTS) {
-            Path srcFile = baseDir.resolve(srcRoot).resolve(relativePath);
-            if (Files.exists(srcFile)) {
-                try {
-                    return Files.readString(srcFile);
-                } catch (IOException e) {
-                    // skip
-                }
-            }
-        }
-        return null;
-    }
-
-    private String parseJavadocComment(String rawComment) {
-        if (rawComment.isEmpty()) {
-            return "";
-        }
-
-        String[] items = rawComment.split("\n");
-        StringBuilder builder = new StringBuilder();
-
-        for (String item : items) {
-            item = item.strip();
-            for (String p : prefixes) {
-                if (item.startsWith(p)) {
-                    String newItem = item.substring(p.length());
-                    if (!newItem.isEmpty()) {
-                        builder.append(newItem.strip());
-                        builder.append("\n");
-                    }
-                    break;
-                }
-            }
-        }
-
-        return builder.toString().stripTrailing();
     }
 }

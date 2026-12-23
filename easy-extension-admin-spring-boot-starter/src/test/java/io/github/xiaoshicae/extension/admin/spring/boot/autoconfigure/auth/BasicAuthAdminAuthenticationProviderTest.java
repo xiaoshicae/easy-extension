@@ -82,10 +82,15 @@ class BasicAuthAdminAuthenticationProviderTest {
     }
 
     @Test
-    void rejectsEmptyUsernameAtConstruction() {
-        assertThrows(IllegalArgumentException.class,
-                () -> new BasicAuthAdminAuthenticationProvider("", "pw", "r"));
-        assertThrows(IllegalArgumentException.class,
-                () -> new BasicAuthAdminAuthenticationProvider("admin", null, "r"));
+    void rejectsIncompleteCredentialsAtConstruction() {
+        assertRejected("username must not be empty", null, "pw");
+        assertRejected("username must not be empty", "", "pw");
+        assertRejected("password must not be empty", "admin", null);
+        assertRejected("password must not be empty", "admin", "");
+    }
+
+    private static void assertRejected(String message, String username, String password) {
+        assertEquals(message, assertThrows(IllegalArgumentException.class,
+                () -> new BasicAuthAdminAuthenticationProvider(username, password, "r")).getMessage());
     }
 }

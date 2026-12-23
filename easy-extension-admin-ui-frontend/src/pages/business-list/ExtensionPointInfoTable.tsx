@@ -1,32 +1,22 @@
-import {fullNameToShortName} from '@/utils/string_util';
-import {Table, TableColumnsType, Tag, Tooltip} from 'antd';
+import { fullNameToShortName } from '@/utils/string_util';
+import { Table, TableColumnsType, Tag, Tooltip } from 'antd';
 import React from 'react';
 
-import {parseModulePath} from '@/utils/path_util';
-import {createStyles} from 'antd-style';
-import {useIntl} from 'react-intl';
-import {QuestionCircleOutlined, QuestionCircleTwoTone} from "@ant-design/icons";
+import { parseModulePath } from '@/utils/path_util';
+import { QuestionCircleTwoTone } from '@ant-design/icons';
+import { createStyles } from 'antd-style';
+import { useIntl } from 'react-intl';
 
-const useStyle = createStyles(({css}) => {
-  const antCls = 'ant';
-  return {
-    rowBiz: {
-      backgroundColor: '#ffe7e7',
-    },
-    customTable: css`
-      ${antCls}-table {
-        ${antCls}-table-container {
-          ${antCls}-table-body,
-          ${antCls}-table-content {
-            scrollbar-width: thin;
-            scrollbar-color: #eaeaea transparent;
-            scrollbar-gutter: stable;
-          }
-        }
-      }
-    `,
-  };
-});
+const useStyle = createStyles(({ css }) => ({
+  customTable: css`
+    .ant-table-body,
+    .ant-table-content {
+      scrollbar-width: thin;
+      scrollbar-color: #eaeaea transparent;
+      scrollbar-gutter: stable;
+    }
+  `,
+}));
 
 export interface TableDataInfo {
   dataSource: TableDataType[];
@@ -68,18 +58,18 @@ const buildBusinessUsedAbilitiesTableDatasource = (
       key: 'code',
       fixed: 'left',
       ellipsis: true,
-      render: (_, {code, instanceType}) => {
+      render: (_, { code, instanceType }) => {
         return instanceType === 'business' ? (
           <Tooltip
             title={<pre>{businessInfo?.classInfo?.comment}</pre>}
-            overlayStyle={{maxWidth: '800px'}}
+            overlayStyle={{ maxWidth: '800px' }}
           >
             <p>{code}</p>
           </Tooltip>
         ) : (
           <Tooltip
             title={<pre>{abilityMap.get(code)?.classInfo?.comment}</pre>}
-            overlayStyle={{maxWidth: '800px'}}
+            overlayStyle={{ maxWidth: '800px' }}
           >
             <a
               href={parseModulePath('abilities', {
@@ -107,7 +97,7 @@ const buildBusinessUsedAbilitiesTableDatasource = (
       dataIndex: 'instanceType',
       key: 'instanceType',
       ellipsis: true,
-      render: (_, {instanceType}) => (
+      render: (_, { instanceType }) => (
         <Tag color={instanceType === 'business' ? 'volcano' : 'green'}>{instanceType}</Tag>
       ),
     },
@@ -168,13 +158,13 @@ const buildBusinessUsedAbilitiesTableDatasource = (
       if (d[fullName] === '✅') {
         extInstanceCnt += 1;
       }
-    })
+    });
 
     const link = (
       <>
         <Tooltip
           title={<pre>{extensionPointMap.get(fullName)?.classInfo?.comment}</pre>}
-          overlayStyle={{maxWidth: '800px'}}
+          overlayStyle={{ maxWidth: '800px' }}
         >
           <a
             href={parseModulePath('extension-points', {
@@ -188,16 +178,12 @@ const buildBusinessUsedAbilitiesTableDatasource = (
         </Tooltip>
 
         {extInstanceCnt > 1 && (
-          <Tooltip
-            title={extConflictNote}
-          >
-            <QuestionCircleTwoTone style={{marginLeft: 5}} twoToneColor={borderColor}/>
+          <Tooltip title={extConflictNote}>
+            <QuestionCircleTwoTone style={{ marginLeft: 5 }} twoToneColor={borderColor} />
           </Tooltip>
         )}
       </>
     );
-
-
 
     columns.push({
       title: link,
@@ -206,28 +192,31 @@ const buildBusinessUsedAbilitiesTableDatasource = (
       key: fullName,
       ellipsis: true,
       onCell: (data, index) => {
-        return extInstanceCnt <= 1 ? {} : {
-          style: {
-            borderLeft: `1px solid ${borderColor}`, // 设置背景色
-            borderRight: `1px solid ${borderColor}`, // 设置背景色
-            borderBottom: index === rowNums - 1 ? `1px solid ${borderColor}` : '',
-          }
-        }
+        return extInstanceCnt <= 1
+          ? {}
+          : {
+              style: {
+                borderLeft: `1px solid ${borderColor}`,
+                borderRight: `1px solid ${borderColor}`,
+                borderBottom: index === rowNums - 1 ? `1px solid ${borderColor}` : '',
+              },
+            };
       },
-      onHeaderCell: (data, index) => {
-        return extInstanceCnt <= 1 ? {} : {
-          style: {
-            borderTop: `1px solid ${borderColor}`, // 设置背景色
-            borderLeft: `1px solid ${borderColor}`, // 设置背景色
-            borderRight: `1px solid ${borderColor}`, // 设置背景色
-          }
-        }
+      onHeaderCell: () => {
+        return extInstanceCnt <= 1
+          ? {}
+          : {
+              style: {
+                borderTop: `1px solid ${borderColor}`,
+                borderLeft: `1px solid ${borderColor}`,
+                borderRight: `1px solid ${borderColor}`,
+              },
+            };
       },
     });
   });
 
-
-  return {dataSource, columns};
+  return { dataSource, columns };
 };
 
 interface ExtensionPointInfoTableProps {
@@ -237,11 +226,11 @@ interface ExtensionPointInfoTableProps {
 }
 
 const ExtensionPointInfoTable: React.FC<ExtensionPointInfoTableProps> = ({
-                                                                           businessInfo,
-                                                                           abilities,
-                                                                           extensionPoints,
-                                                                         }) => {
-  const {styles} = useStyle();
+  businessInfo,
+  abilities,
+  extensionPoints,
+}) => {
+  const { styles } = useStyle();
   const intl = useIntl();
   const tableColumnExtImpl = intl.formatMessage({
     id: 'page.businesses.extension-point-info-table.column.ext-impl',
@@ -262,18 +251,18 @@ const ExtensionPointInfoTable: React.FC<ExtensionPointInfoTableProps> = ({
     tableColumnExtImpl,
     tableColumnPriority,
     tableColumnExtType,
-    extConflictNote
+    extConflictNote,
   );
 
-  const {columns, dataSource} = tableDataInfo;
+  const { columns, dataSource } = tableDataInfo;
   return (
     <>
-      <div style={{marginBottom: 2, fontSize: 12, color: '#565656'}}>
+      <div style={{ marginBottom: 2, fontSize: 12, color: '#565656' }}>
         {intl.formatMessage({
           id: 'page.businesses.extension-point-info-table.desc',
         })}
       </div>
-      <div style={{marginBottom: 10, fontSize: 12, color: '#565656'}}>
+      <div style={{ marginBottom: 10, fontSize: 12, color: '#565656' }}>
         {intl.formatMessage({
           id: 'page.businesses.extension-point-info-table.tip',
         })}
@@ -283,8 +272,7 @@ const ExtensionPointInfoTable: React.FC<ExtensionPointInfoTableProps> = ({
         pagination={false}
         columns={columns}
         dataSource={dataSource}
-        scroll={{x: 'max-content'}}
-        // rowClassName={(record) => record.instanceType === 'business'? styles.rowBiz : ''}
+        scroll={{ x: 'max-content' }}
       />
     </>
   );

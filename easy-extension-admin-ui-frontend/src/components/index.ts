@@ -1,13 +1,6 @@
-/**
- * 这个文件作为组件的目录
- * 目的是统一管理对外输出的组件，方便分类
- */
-
-/**
- * 布局组件
- */
-import CodeHighlight from './CodeHighlight';
-import Footer from './Footer';
-import { Document, Github, SelectLang } from './HeaderContent';
-
-export { CodeHighlight, Footer, Document, SelectLang, Github };
+export { default as CatalogCard } from './CatalogCard';
+export { default as CodeHighlight } from './CodeHighlight';
+export { default as ExtensionPointLinks } from './ExtensionPointLinks';
+export { default as Footer } from './Footer';
+export { Document, SelectLang } from './HeaderContent';
+export { default as PageContent } from './PageContent';

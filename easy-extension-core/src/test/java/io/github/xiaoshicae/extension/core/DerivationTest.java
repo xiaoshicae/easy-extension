@@ -137,11 +137,14 @@ public class DerivationTest {
     }
 
     @Test
-    public void testTwoDefaultImplementationsOfTheSameInheritedPointAreAmbiguous() {
-        RegistrationException e = assertThrows(RegistrationException.class, () -> ExtensionContext.<Param>builder()
+    public void testAParentExtensionPointKeepsItsOwnDefaultImplementation() {
+        // DefaultPremium implements Pay only because Premium extends it, DefaultPay was written for Pay itself
+        ExtensionContext<Param> context = ExtensionContext.<Param>builder().strict(false)
                 .extensionPoint(Pay.class, Premium.class)
-                .defaultImplementation(new DefaultPay()).defaultImplementation(new DefaultPremium()).build());
-        assertEquals("extension point [" + Pay.class.getName() + "] has more than one default implementation: ["
-                + DefaultPay.class.getName() + "] and [" + DefaultPremium.class.getName() + "]", e.getMessage());
+                .defaultImplementation(new DefaultPay()).defaultImplementation(new DefaultPremium()).build();
+
+        Resolution resolution = context.resolve(Param.of("unknown"));
+        assertEquals(new DefaultPay().pay(), resolution.first(Pay.class).pay());
+        assertEquals("default-premium", resolution.first(Premium.class).premium());
     }
 }

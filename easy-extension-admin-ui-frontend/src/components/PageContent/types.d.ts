@@ -1,17 +1,15 @@
 import React from 'react';
 
-interface PageContentProps<T = any> {
-  pageHeadContent?: React.ReactNode;
-  initPageNo?: number;
-  initPageSize?: number;
-  dataSource?: T[];
+interface PageContentProps<T> {
   id: (item: T) => React.Key;
-  searchPlaceholderI18nId?: string;
+  /** 页面说明的国际化 id */
+  descriptionI18nId: string;
+  searchPlaceholderI18nId: string;
+  pageSize?: number;
 
-  dataFetcher: (options?: { [key: string]: any }) => Promise<{ data: T[] }>;
+  dataFetcher: () => Promise<{ data: T[] }>;
   searchItemFilter: (item: T, keyword: string) => boolean;
-
-  renderItem?: (item: T, index: number) => React.ReactNode;
+  renderItem: (item: T) => React.ReactNode;
 }
 
 export type { PageContentProps };

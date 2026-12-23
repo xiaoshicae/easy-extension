@@ -115,8 +115,8 @@ public class EasyExtensionAdminConfigurationProperties {
 
     public static class Auth {
         /**
-         * HTTP Basic 认证配置。只有当 {@code basic.username} 非空时才会注册
-         * 内置的 Basic 认证 provider。
+         * HTTP Basic 认证配置。配置了用户名或密码即启用，两者必须同时配置，
+         * 否则启动失败；都留空则禁用。
          */
         private Basic basic = new Basic();
 
@@ -130,9 +130,9 @@ public class EasyExtensionAdminConfigurationProperties {
     }
 
     public static class Basic {
-        /** 用户名；留空禁用内置 Basic 认证。 */
+        /** 用户名，须与密码同时配置；两者都留空则禁用内置 Basic 认证。 */
         private String username = "";
-        /** 密码；支持占位符 {@code ${...}}，建议从环境变量注入。 */
+        /** 密码，须与用户名同时配置；支持占位符 {@code ${...}}，建议从环境变量注入。 */
         private String password = "";
         /** WWW-Authenticate 中的 realm。 */
         private String realm = "Easy Extension Admin";

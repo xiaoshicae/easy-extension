@@ -81,13 +81,13 @@ public final class PsiSearchUtil {
             }
         }
 
-        // 按匹配优先级排序：Business > Ability > DefaultImpl
+        // 按类型分组展示；真正的优先级由业务的 abilities 顺序决定
         result.sort((a, b) -> getAnnotationOrder(a) - getAnnotationOrder(b));
         return result;
     }
 
     /**
-     * 获取注解类型的排序权重，值越小优先级越高
+     * 获取注解类型的展示顺序
      */
     private static int getAnnotationOrder(PsiClass psiClass) {
         if (hasAnnotation(psiClass, EasyExtensionAnnotations.BUSINESS)) {
@@ -174,7 +174,7 @@ public final class PsiSearchUtil {
      * 解析 @Business 的 {@code abilities}：数组顺序即优先级，{@code Self.class} 表示业务自身；
      * 未写 Self 时业务自身排在最前。返回值中 null 元素代表业务自身。
      */
-    public static List<PsiClass> parseUses(PsiAnnotation businessAnnotation) {
+    public static List<PsiClass> parseMountOrder(PsiAnnotation businessAnnotation) {
         List<PsiClass> order = new ArrayList<>();
         PsiAnnotationMemberValue abilities = businessAnnotation.findAttributeValue("abilities");
         List<PsiAnnotationMemberValue> elements = new ArrayList<>();
@@ -214,7 +214,7 @@ public final class PsiSearchUtil {
     public static List<ChainEntry> resolveBusinessChain(PsiClass business, PsiAnnotation businessAnnotation,
                                                         Set<String> implQNames) {
         List<ChainEntry> chain = new ArrayList<>();
-        List<PsiClass> order = parseUses(businessAnnotation);
+        List<PsiClass> order = parseMountOrder(businessAnnotation);
         for (int i = 0; i < order.size(); i++) {
             PsiClass item = order.get(i);
             PsiClass target = item == null ? business : item;
@@ -306,25 +306,6 @@ public final class PsiSearchUtil {
                 return null;
             }
             return resolved;
-        }
-        return null;
-    }
-
-    /**
-     * 解析 PsiAnnotationMemberValue 为字符串值（支持字面量和常量引用）
-     */
-    private static String resolveStringValue(PsiAnnotationMemberValue value) {
-        if (value instanceof PsiLiteralExpression literal && literal.getValue() instanceof String s) {
-            return s;
-        }
-        if (value instanceof PsiReferenceExpression ref) {
-            PsiElement resolved = ref.resolve();
-            if (resolved instanceof PsiField field) {
-                Object constVal = field.computeConstantValue();
-                if (constVal instanceof String s) {
-                    return s;
-                }
-            }
         }
         return null;
     }

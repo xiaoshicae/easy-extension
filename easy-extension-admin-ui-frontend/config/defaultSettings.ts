@@ -1,7 +1,6 @@
 import { ProLayoutProps } from '@ant-design/pro-components';
 
 const Settings: ProLayoutProps & {
-  pwa?: boolean;
   logo?: string;
 } = {
   navTheme: 'light',
@@ -13,7 +12,6 @@ const Settings: ProLayoutProps & {
   fixSiderbar: true,
   colorWeak: false,
   title: 'Easy Extension',
-  pwa: true,
   logo: './logo.svg',
   iconfontUrl: '',
   token: {

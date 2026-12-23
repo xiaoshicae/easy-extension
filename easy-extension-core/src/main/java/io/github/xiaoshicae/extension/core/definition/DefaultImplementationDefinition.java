@@ -1,8 +1,9 @@
 package io.github.xiaoshicae.extension.core.definition;
 
+import io.github.xiaoshicae.extension.core.exception.RegistrationException;
+
 import java.util.Arrays;
 import java.util.LinkedHashSet;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -20,12 +21,18 @@ public final class DefaultImplementationDefinition {
 
     /** Describes {@code implementation} as a default implementation. */
     public static DefaultImplementationDefinition of(Object implementation) {
-        return new DefaultImplementationDefinition(Objects.requireNonNull(implementation, "implementation"));
+        if (implementation == null) {
+            throw new RegistrationException("implementation should not be null");
+        }
+        return new DefaultImplementationDefinition(implementation);
     }
 
     /** Overrides the class the implemented extension points are read from (default: the object's class). */
     public DefaultImplementationDefinition implementationClass(Class<?> implementationClass) {
-        this.implementationClass = Objects.requireNonNull(implementationClass, "implementationClass");
+        if (implementationClass == null) {
+            throw new RegistrationException("implementation class should not be null");
+        }
+        this.implementationClass = implementationClass;
         return this;
     }
 
@@ -34,9 +41,9 @@ public final class DefaultImplementationDefinition {
      * class hierarchy provides.
      */
     public DefaultImplementationDefinition forPoints(Class<?>... points) {
-        Set<Class<?>> restricted = new LinkedHashSet<>(Arrays.asList(points));
+        Set<Class<?>> restricted = points == null ? Set.of() : new LinkedHashSet<>(Arrays.asList(points));
         if (restricted.isEmpty() || restricted.contains(null)) {
-            throw new IllegalArgumentException("points should not be empty or contain null");
+            throw new RegistrationException("points should not be empty or contain null");
         }
         this.points = Set.copyOf(restricted);
         return this;

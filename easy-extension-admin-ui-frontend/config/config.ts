@@ -9,7 +9,6 @@ const { REACT_APP_ENV = 'dev' } = process.env;
 const publicPath = REACT_APP_ENV === 'dev' ? '/' : './';
 
 export default defineConfig({
-
   /**
    * 编译打包资源路径
    */
@@ -19,7 +18,7 @@ export default defineConfig({
    * 路由类型
    */
   history: {
-    type: 'hash'
+    type: 'hash',
   },
 
   /**

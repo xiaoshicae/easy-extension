@@ -7,7 +7,6 @@ import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Describes a business without annotations, for programmatic assembly. {@link #ability} and {@link #self} append to the
@@ -36,13 +35,18 @@ public final class BusinessDefinition<T> {
         if (code == null || code.isBlank()) {
             throw new RegistrationException("business code should not be blank");
         }
-        Objects.requireNonNull(implementation, "implementation");
+        if (implementation == null) {
+            throw new RegistrationException("implementation should not be null");
+        }
         return new BusinessDefinition<>(code, matcher, implementation);
     }
 
     /** Overrides the class the implemented extension points are read from (default: the object's class). */
     public BusinessDefinition<T> implementationClass(Class<?> implementationClass) {
-        this.implementationClass = Objects.requireNonNull(implementationClass, "implementationClass");
+        if (implementationClass == null) {
+            throw new RegistrationException("implementation class should not be null");
+        }
+        this.implementationClass = implementationClass;
         return this;
     }
 

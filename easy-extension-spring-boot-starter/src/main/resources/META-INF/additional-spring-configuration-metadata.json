@@ -1,0 +1,13 @@
+{
+  "properties": [
+    {
+      "name": "easy-extension.business-match-order",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Removed in 5.0.0. 已在 5.0.0 移除:多个业务同时匹配一律报错(MULTIPLE_BUSINESSES_MATCHED),请让各业务的 match 互斥。",
+      "deprecation": {
+        "level": "error",
+        "reason": "Removed in 5.0.0: several matching businesses is always an error; make the business matchers mutually exclusive (doc/migration-5.0.md)."
+      }
+    }
+  ]
+}

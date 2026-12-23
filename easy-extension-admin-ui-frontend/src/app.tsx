@@ -38,13 +38,18 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     ],
     headerTitleRender: (_logo: any, title: any) => (
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <img src="./logo.svg" alt="logo" style={{ width: 32, height: 32 }} />{title}
+        <img src="./logo.svg" alt="logo" style={{ width: 32, height: 32 }} />
+        {title}
         {version && (
-          <span style={{
-            fontSize: 10,
-            color: '#bbb',
-            fontWeight: 'normal',
-          }}>v{version}</span>
+          <span
+            style={{
+              fontSize: 10,
+              color: '#bbb',
+              fontWeight: 'normal',
+            }}
+          >
+            v{version}
+          </span>
         )}
       </span>
     ),
@@ -54,26 +59,6 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     },
     footerRender: () => <Footer />,
     onPageChange: () => {},
-    bgLayoutImgList: [
-      {
-        src: 'https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/D2LWSqNny4sAAAAAAAAAAAAAFl94AQBr',
-        left: 85,
-        bottom: 100,
-        height: '303px',
-      },
-      {
-        src: 'https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/C2TWRpJpiC0AAAAAAAAAAAAAFl94AQBr',
-        bottom: -68,
-        right: -45,
-        height: '303px',
-      },
-      {
-        src: 'https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/F6vSTbj8KpYAAAAAAAAAAAAAFl94AQBr',
-        bottom: 0,
-        left: 0,
-        width: '331px',
-      },
-    ],
     menuHeaderRender: undefined,
     // 增加一个 loading 的状态
     childrenRender: (children) => {

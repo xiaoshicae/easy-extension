@@ -2,29 +2,40 @@ package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
+import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
-import com.github.javaparser.ast.NodeList;
-import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
+import com.github.javaparser.ast.comments.Comment;
+import com.github.javaparser.ast.nodeTypes.NodeWithImplements;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
+import com.github.javaparser.ast.type.Type;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
-
+import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
+/**
+ * Renders classes for the admin UI, from their source or, without one, from reflection.
+ */
 public class ClassUtils {
+    private static final Logger logger = LoggerFactory.getLogger(ClassUtils.class);
 
+    /**
+     * @deprecated unused by the admin module.
+     */
+    @Deprecated(since = "5.1.0", forRemoval = true)
     public static Class<?> resolveClassWithAnn(Class<?> clazz, Class<? extends Annotation> annClass) {
         if (clazz == null) {
             return null;
@@ -169,23 +180,6 @@ public class ClassUtils {
         }
     }
 
-
-    private static String classType(Class<?> clazz) {
-        if (clazz.isPrimitive()) {
-            return "";
-        }
-
-        if (clazz.isInterface()) {
-            return "interface";
-        }
-
-        if (Modifier.isAbstract(clazz.getModifiers())) {
-            return "abstract class";
-        }
-
-        return "class";
-    }
-
     /**
      * Result holder for parsed class information.
      */
@@ -208,24 +202,32 @@ public class ClassUtils {
     }
 
     /**
-     * Parse source code once and extract both class declaration and comment.
+     * Declaration and comment of the public top-level type of a source file.
      *
      * @param sourceCode the Java source code to parse
-     * @return a ClassInfoResult containing the source code and comment
+     * @return the declaration and its comment, both empty when there is no such type or the source cannot be parsed
      */
     public static ClassInfoResult parseClassInfo(String sourceCode) {
-        ClassOrInterfaceDeclaration clazz = getClassNode(sourceCode);
-        if (clazz == null) {
-            return new ClassInfoResult("", "");
-        }
-        String comment = clazz.getComment().map(c -> c.asString()).orElse("");
-        return new ClassInfoResult(clazz.toString(), comment);
+        return parseClassInfo(sourceCode, null);
+    }
+
+    /**
+     * Declaration and comment of the type with the given simple name, which may be nested or not public.
+     *
+     * @param sourceCode the Java source code to parse
+     * @param simpleName the type to look for, {@code null} for the public top-level type
+     * @return the declaration and its comment, both empty when there is no such type or the source cannot be parsed
+     */
+    public static ClassInfoResult parseClassInfo(String sourceCode, String simpleName) {
+        return findType(sourceCode, simpleName)
+                .map(type -> new ClassInfoResult(type.toString(), type.getComment().map(Comment::asString).orElse("")))
+                .orElseGet(() -> new ClassInfoResult("", ""));
     }
 
     /**
      * @deprecated Use {@link #parseClassInfo(String)} instead to avoid double parsing.
      */
-    @Deprecated
+    @Deprecated(since = "5.1.0", forRemoval = true)
     public static String getClass(String sourceCode) {
         return parseClassInfo(sourceCode).getSourceCode();
     }
@@ -233,76 +235,92 @@ public class ClassUtils {
     /**
      * @deprecated Use {@link #parseClassInfo(String)} instead to avoid double parsing.
      */
-    @Deprecated
+    @Deprecated(since = "5.1.0", forRemoval = true)
     public static String getClassComment(String sourceCode) {
         return parseClassInfo(sourceCode).getComment();
     }
 
+    /**
+     * The part of an implementation that belongs to one interface, see
+     * {@link #transformSourceCodeWithInterface(String, String, Class)}; for the public top-level type of the source.
+     */
     public static String transformSourceCodeWithInterface(String sourceCode, Class<?> iface) {
-        Set<String> ifaceMethodSignatures = new HashSet<>();
-        Method[] ifaceMethods = iface.getMethods();
-        for (Method method : ifaceMethods) {
-            Class<?>[] paramTypes = method.getParameterTypes();
-            String signature = method.getName() + "(" + Arrays.stream(paramTypes).map(Class::getSimpleName).collect(Collectors.joining(",")) + ")";
-            ifaceMethodSignatures.add(signature);
-        }
+        return transformSourceCodeWithInterface(sourceCode, null, iface);
+    }
 
-        ClassOrInterfaceDeclaration clazz = getClassNode(sourceCode);
-        if (clazz == null) {
+    /**
+     * The part of an implementation that belongs to one interface: other interfaces, fields, nested types and all
+     * methods that do not implement the interface are left out.
+     *
+     * @param sourceCode the source of the implementation
+     * @param simpleName the implementation class, {@code null} for the public top-level type
+     * @param iface      the interface to keep
+     * @return the reduced declaration, empty when the source cannot be parsed
+     */
+    public static String transformSourceCodeWithInterface(String sourceCode, String simpleName, Class<?> iface) {
+        TypeDeclaration<?> type = findType(sourceCode, simpleName).orElse(null);
+        if (type == null) {
             return "";
         }
-
-        NodeList<ClassOrInterfaceType> implementedTypes = clazz.getImplementedTypes();
-        implementedTypes.removeIf(e -> !e.getName().asString().equals(iface.getSimpleName()));
-
-
-        List<FieldDeclaration> fields = new ArrayList<>(clazz.getFields());
-        for (FieldDeclaration field : fields) {
-            clazz.remove(field);
+        if (type instanceof NodeWithImplements<?> node
+                && node.getImplementedTypes().stream().anyMatch(t -> isNamed(t, iface))) {
+            node.getImplementedTypes().removeIf(t -> !isNamed(t, iface));
         }
-
-        List<ClassOrInterfaceDeclaration> innerClasses = clazz.getMembers().stream()
-                .filter(m -> m instanceof ClassOrInterfaceDeclaration)
-                .map(m -> (ClassOrInterfaceDeclaration) m)
-                .collect(Collectors.toList());
-        for (ClassOrInterfaceDeclaration innerClass : innerClasses) {
-            clazz.remove(innerClass);
-        }
-
-        List<MethodDeclaration> methods = new ArrayList<>(clazz.getMethods());
-        for (MethodDeclaration method : methods) {
-            if (!method.isPublic()) {
-                clazz.remove(method);
-                continue;
-            }
-            String paramTypesStr = method.getParameters().stream()
-                    .map(p -> p.getType().asString())
-                    .collect(Collectors.joining(","));
-            String signature = method.getName().asString() + "(" + paramTypesStr + ")";
-            if (!ifaceMethodSignatures.contains(signature)) {
-                clazz.remove(method);
-            }
-        }
-
-        return clazz.toString();
+        Set<MethodDeclaration> implementing = implementingMethods(type, iface);
+        type.getMembers().removeIf(member -> member instanceof FieldDeclaration || member instanceof TypeDeclaration
+                || member instanceof MethodDeclaration method && !implementing.contains(method));
+        return type.toString();
     }
 
-    private static ClassOrInterfaceDeclaration getClassNode(String sourceCode) {
-        // Create a new parser per invocation. Admin module has low concurrency,
-        // and this avoids ThreadLocal leak in thread-pool environments.
-        JavaParser parser = new JavaParser();
+    private static boolean isNamed(ClassOrInterfaceType type, Class<?> clazz) {
+        return type.getNameAsString().equals(clazz.getSimpleName());
+    }
+
+    /**
+     * Matches by name and erased parameter types. The source may name a type argument where reflection sees the erased
+     * type variable; when no overload matches exactly, the name and the number of parameters decide.
+     */
+    private static Set<MethodDeclaration> implementingMethods(TypeDeclaration<?> type, Class<?> iface) {
+        // by identity: two equal declarations are still two members
+        Set<MethodDeclaration> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Method method : iface.getMethods()) {
+            List<MethodDeclaration> candidates = type.getMethods().stream()
+                    .filter(MethodDeclaration::isPublic)
+                    .filter(m -> m.getNameAsString().equals(method.getName()))
+                    .filter(m -> m.getParameters().size() == method.getParameterCount())
+                    .toList();
+            List<String> erased = Arrays.stream(method.getParameterTypes()).map(Class::getSimpleName).toList();
+            List<MethodDeclaration> exact = candidates.stream()
+                    .filter(m -> m.getParameters().stream().map(ClassUtils::erasedTypeName).toList().equals(erased))
+                    .toList();
+            result.addAll(exact.isEmpty() ? candidates : exact);
+        }
+        return result;
+    }
+
+    private static String erasedTypeName(com.github.javaparser.ast.body.Parameter parameter) {
+        Type element = parameter.getType().getElementType();
+        String name = element instanceof ClassOrInterfaceType type ? type.getNameAsString() : element.asString();
+        return name + "[]".repeat(parameter.getType().getArrayLevel() + (parameter.isVarArgs() ? 1 : 0));
+    }
+
+    private static Optional<TypeDeclaration<?>> findType(String sourceCode, String simpleName) {
+        // a parser per call: JavaParser is not thread-safe, and the results are cached by the callers
+        JavaParser parser = new JavaParser(new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
         ParseResult<CompilationUnit> result = parser.parse(sourceCode);
-        if (!result.isSuccessful() || !result.getResult().isPresent()) {
-            return null;
+        if (!result.isSuccessful() || result.getResult().isEmpty()) {
+            logger.debug("[Easy Extension] source of [{}] cannot be parsed: {}", simpleName, result.getProblems());
+            return Optional.empty();
         }
-        CompilationUnit cu = result.getResult().get();
-        for (TypeDeclaration<?> type : cu.getTypes()) {
-            if (type.isPublic() && type instanceof ClassOrInterfaceDeclaration clazz) {
-                return clazz;
+        CompilationUnit unit = result.getResult().get();
+        if (simpleName == null) {
+            return unit.getTypes().stream().filter(TypeDeclaration::isPublic).findFirst();
+        }
+        for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
+            if (type.getNameAsString().equals(simpleName)) {
+                return Optional.of(type);
             }
         }
-        return null;
+        return Optional.empty();
     }
-
-
 }

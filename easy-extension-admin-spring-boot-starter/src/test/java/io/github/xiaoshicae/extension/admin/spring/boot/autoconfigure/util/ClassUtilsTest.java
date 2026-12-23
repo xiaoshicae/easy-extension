@@ -55,6 +55,7 @@ public class ClassUtilsTest {
 
 
     @Test
+    @SuppressWarnings("removal")
     public void testResolveClassWithAnn() throws Exception {
         Class<?> clazz = ClassUtils.resolveClassWithAnn(TypeInfoTestClass.class, Ability.class);
         assertNull(clazz);
@@ -64,35 +65,6 @@ public class ClassUtilsTest {
 
         clazz = ClassUtils.resolveClassWithAnn(MyBusiness1.class, Business.class);
         assertEquals(clazz, MyBusiness.class);
-    }
-
-    @Test
-    public void testResolveClassWithAnnotation() throws Exception {
-        String[] prefixes = new String[]{"/**", "*/", "*",  "//"};
-        String sourceCode = """
-                /**
-                 * 扩展点，必须标注
-                 * @ExtensionPoint
-                 */
-                """;
-        String[] items  = sourceCode.split("\n");
-        StringBuilder builder = new StringBuilder();
-
-        for (String item : items) {
-            item = item.strip();
-            for (String p : prefixes) {
-                if (item.startsWith(p)) {
-                    String newItem = item.substring(p.length());
-                    if (!newItem.isEmpty()) {
-                        builder.append(newItem.strip());
-                        builder.append("\n");
-                    }
-                    break;
-                }
-            }
-        }
-
-        System.out.println(builder.toString());
     }
 
     @Test
@@ -121,15 +93,72 @@ public class ClassUtilsTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings("removal")
     public void testGetClassAndCommentDeprecated() {
-        @SuppressWarnings("deprecation")
         String classStr = ClassUtils.getClass(fileContent);
         assertNotNull(classStr);
         
-        @SuppressWarnings("deprecation")
         String comment = ClassUtils.getClassComment(fileContent);
         assertNotNull(comment);
+    }
+
+    @Test
+    public void testParseJava21Source() {
+        ClassUtils.ClassInfoResult result = ClassUtils.parseClassInfo("""
+                /** modern */
+                public class Modern {
+                    record Point(int x) {}
+                    String text = \"""
+                        block\""";
+                    int x(Object o) {
+                        return switch (o) { case Point(int x) when x > 1 -> x; default -> 0; };
+                    }
+                }
+                """);
+        assertTrue(result.getComment().contains("modern"));
+        assertTrue(result.getSourceCode().contains("record Point"));
+    }
+
+    @Test
+    public void testParseTypeByName() {
+        String source = "/** outer */ public class Outer { /** nested */ record Nested(int x) {} } /** hidden */ class Hidden {}";
+        assertTrue(ClassUtils.parseClassInfo(source).getComment().contains("outer"));
+        assertTrue(ClassUtils.parseClassInfo(source, "Nested").getComment().contains("nested"));
+        assertTrue(ClassUtils.parseClassInfo(source, "Hidden").getComment().contains("hidden"));
+        assertEquals("", ClassUtils.parseClassInfo(source, "Missing").getSourceCode());
+    }
+
+    interface Generic<T> {
+        void list(List<String> names);
+
+        void array(int[] ids, String... names);
+
+        void typed(T value);
+
+        void overloaded(String value);
+    }
+
+    @Test
+    public void testMethodsWithGenericParametersAreKept() {
+        String kept = ClassUtils.transformSourceCodeWithInterface("""
+                public class Impl implements Generic<Integer>, Other {
+                    private int field;
+                    public void list(java.util.List<String> names) {}
+                    public void array(int[] ids, String... names) {}
+                    public void typed(Integer value) {}
+                    public void overloaded(String value) {}
+                    public void overloaded(Integer value) {}
+                    public void other() {}
+                }
+                """, Generic.class);
+        assertTrue(kept.contains("void list("), kept);
+        assertTrue(kept.contains("void array("), kept);
+        assertTrue(kept.contains("void typed("), kept);
+        assertTrue(kept.contains("void overloaded(String"), kept);
+        assertFalse(kept.contains("void overloaded(Integer"), kept);
+        assertFalse(kept.contains("other"), kept);
+        assertFalse(kept.contains("Other"), kept);
+        assertFalse(kept.contains("field"), kept);
     }
 
     private String fileContent = """
