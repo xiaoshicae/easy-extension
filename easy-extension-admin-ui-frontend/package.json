@@ -2,8 +2,8 @@
   "name": "easy-extension",
   "version": "5.0.0",
   "private": true,
-  "homepage": ".",
   "description": "Easy Extension",
+  "homepage": ".",
   "scripts": {
     "build": "cross-env REACT_APP_ENV=prod max build",
     "dev": "cross-env REACT_APP_ENV=dev MOCK=none UMI_ENV=dev max dev",
@@ -21,13 +21,11 @@
   "dependencies": {
     "@ant-design/icons": "^4.8.1",
     "@ant-design/pro-components": "^2.6.44",
-    "@umijs/route-utils": "^2.2.2",
     "antd": "^5.12.7",
     "antd-style": "^3.6.1",
     "dayjs": "^1.11.10",
     "prism-react-renderer": "^2.4.1",
     "prismjs": "^1.29.0",
-    "rc-util": "^5.38.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-intl": "^3.12.1"

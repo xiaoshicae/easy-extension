@@ -4,7 +4,10 @@ import { matchesKeyword } from '@/utils/search_util';
 
 const matches = ({ code, classInfo }: API.AbilityInfo, keyword: string) =>
   matchesKeyword(
-    { exact: { code, fullName: classInfo?.fullName }, text: [code, classInfo?.name, classInfo?.comment] },
+    {
+      exact: { code, fullName: classInfo?.fullName },
+      text: [code, classInfo?.name, classInfo?.comment],
+    },
     keyword,
   );
 

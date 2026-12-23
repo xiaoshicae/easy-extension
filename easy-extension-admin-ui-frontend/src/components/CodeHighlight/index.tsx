@@ -1,4 +1,4 @@
-import { Highlight, Prism, themes, PrismTheme } from 'prism-react-renderer';
+import { Highlight, Prism, PrismTheme, themes } from 'prism-react-renderer';
 import React from 'react';
 
 (typeof global !== 'undefined' ? global : window).Prism = Prism;
@@ -34,10 +34,31 @@ const CodeHighlight: React.FC<CodeHighlightProps> = ({ code, language }) => {
   return (
     <Highlight theme={javaTheme} code={code} language={language}>
       {({ className, style, tokens, getLineProps, getTokenProps }) => (
-        <pre className={className} style={{ ...style, padding: '16px', borderRadius: '8px', fontSize: '13px', lineHeight: '1.6', overflow: 'auto' }}>
+        <pre
+          className={className}
+          style={{
+            ...style,
+            padding: '16px',
+            borderRadius: '8px',
+            fontSize: '13px',
+            lineHeight: '1.6',
+            overflow: 'auto',
+          }}
+        >
           {tokens.map((line, i) => (
             <div key={i} {...getLineProps({ line })}>
-              <span style={{ display: 'inline-block', width: '2em', marginRight: '1em', textAlign: 'right', opacity: 0.4, userSelect: 'none' }}>{i + 1}</span>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: '2em',
+                  marginRight: '1em',
+                  textAlign: 'right',
+                  opacity: 0.4,
+                  userSelect: 'none',
+                }}
+              >
+                {i + 1}
+              </span>
               {line.map((token, key) => (
                 <span key={key} {...getTokenProps({ token })} />
               ))}

@@ -1,10 +1,9 @@
 import type { PageContentProps } from '@/components/PageContent/types';
 import { PageContainer } from '@ant-design/pro-components';
-import { useRequest } from '@umijs/max';
+import { useRequest, useSearchParams } from '@umijs/max';
 import { Input, List, Pagination } from 'antd';
 import { useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
-import { useSearchParams } from 'react-router-dom';
 import useStyles from './style';
 
 /** 带搜索和分页的卡片列表页；关键字保存在 url 中，可以直接链接到搜索结果 */
@@ -27,7 +26,8 @@ function PageContent<T>({
 
   const { data, loading } = useRequest(dataFetcher);
   const matched = useMemo(
-    () => ((data as T[] | undefined) ?? []).filter((item) => searchItemFilter(item, appliedKeyword)),
+    () =>
+      ((data as T[] | undefined) ?? []).filter((item) => searchItemFilter(item, appliedKeyword)),
     [data, appliedKeyword, searchItemFilter],
   );
 

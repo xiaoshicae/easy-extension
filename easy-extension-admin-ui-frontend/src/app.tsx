@@ -38,13 +38,18 @@ export const layout: RunTimeLayoutConfig = ({ initialState }) => {
     ],
     headerTitleRender: (_logo: any, title: any) => (
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <img src="./logo.svg" alt="logo" style={{ width: 32, height: 32 }} />{title}
+        <img src="./logo.svg" alt="logo" style={{ width: 32, height: 32 }} />
+        {title}
         {version && (
-          <span style={{
-            fontSize: 10,
-            color: '#bbb',
-            fontWeight: 'normal',
-          }}>v{version}</span>
+          <span
+            style={{
+              fontSize: 10,
+              color: '#bbb',
+              fontWeight: 'normal',
+            }}
+          >
+            v{version}
+          </span>
         )}
       </span>
     ),
