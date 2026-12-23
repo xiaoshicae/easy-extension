@@ -1,202 +1,71 @@
-import { CodeHighlight } from '@/components';
-import LetterAvatar from '@/components/LetterAvatar';
-import PageContent from '@/components/PageContent';
-import { getAllAbilities, getAllBusiness, getAllExtensionPoints } from '@/services/easy-extension-api/api';
-import { parseModulePath } from '@/utils/path_util';
-import { fullNameToShortName } from '@/utils/string_util';
-import { FormattedMessage } from '@@/exports';
-import { Button, Card, Modal, Typography } from 'antd';
-import React, { useEffect, useState } from 'react';
+import { CatalogCard, CodeHighlight, ExtensionPointLinks, PageContent } from '@/components';
+import {
+  getAllAbilities,
+  getAllBusiness,
+  getAllExtensionPoints,
+} from '@/services/easy-extension-api/api';
+import { matchesKeyword } from '@/utils/search_util';
+import { useRequest } from '@umijs/max';
 import { useIntl } from 'react-intl';
 import ExtensionPointInfoTable from './ExtensionPointInfoTable';
-import useStyles from './style';
 
-const { Paragraph } = Typography;
-
-interface ModalInfo {
-  title: string;
-  content: React.ReactNode;
-}
-
-const searchItemFilter = (item: API.BusinessInfo, keyword: string): boolean => {
-  if (!item || !keyword) {
-    return true;
-  }
-  const items = keyword.split(':');
-  if (items.length > 1) {
-    const k = items[0];
-    const v = items[1];
-    if (k === 'code') {
-      return item.code === v;
-    }
-    if (k === 'fullName') {
-      return item.classInfo?.name === v;
-    }
-  }
-  const code = item.code || '';
-  const name = item.classInfo?.name || '';
-  const comment = item.classInfo?.comment || '';
-  return (
-    code.toLowerCase().includes(keyword.toLowerCase()) ||
-    name.toLowerCase().includes(keyword.toLowerCase()) ||
-    comment.toLowerCase().includes(keyword.toLowerCase())
+const matches = ({ code, classInfo }: API.BusinessInfo, keyword: string) =>
+  matchesKeyword(
+    { exact: { code, fullName: classInfo?.fullName }, text: [code, classInfo?.name, classInfo?.comment] },
+    keyword,
   );
-};
 
 const BusinessListPage = () => {
-  const { styles } = useStyles({});
   const intl = useIntl();
-  const [modalWidth, setModalWidth] = useState(800);
-
-  const [abilities, setAbilities] = useState<Array<API.AbilityInfo>>([]);
-  useEffect(() => {
-    getAllAbilities().then((response) => {
-      const data = response.data;
-      setAbilities(data);
-    });
-  }, []);
-
-  const [extensionPoints, setExtensionPoints] = useState<Array<API.ExtensionPointInfo>>([]);
-  useEffect(() => {
-    getAllExtensionPoints().then((response) => {
-      const data = response.data;
-      setExtensionPoints(data);
-    });
-  }, []);
-
-
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalInfo, setModalInfo] = useState<ModalInfo>({ title: '', content: null });
-
-  const showModal = (title: string, content: React.ReactNode, modalWidth: number = 800) => {
-    setIsModalOpen(true);
-    setModalInfo({ title, content });
-    setModalWidth(modalWidth)
-  };
-
-  const handleCancel = () => {
-    setIsModalOpen(false);
-    setModalInfo({ title: '', content: null });
-  };
-
-  const pageHeadContent = (
-    <div className={styles.pageHeaderContent}>
-      <p>
-        <FormattedMessage id="page.businesses.desc" />
-      </p>
-    </div>
-  );
-
-  const renderListItemContent = (item: API.BusinessInfo) => {
-    const avatarLetter = item.classInfo?.name?.charAt(0)?.toUpperCase();
-    const sourceCodeModalTitle = intl.formatMessage({
-      id: 'page.businesses.card-modal.source-code',
-    });
-    const sourceCodeModalContent = item.classInfo?.sourceCode && (
-      <CodeHighlight code={item.classInfo?.sourceCode || ''} language="java" />
-    );
-    const implExtModalTitle = intl.formatMessage({
-      id: 'page.businesses.card-modal.ext-impl',
-    });
-    const implExtModalContent =
-      item.implExtensionPoints?.length > 0 ? (
-        <ul className={styles.extensionImplementationContent}>
-          {item.implExtensionPoints?.map((extFullName, idx) => {
-            return (
-              <li key={idx}>
-                <a
-                  href={parseModulePath('extension-points', {
-                    keyword: 'fullName:' + extFullName,
-                  })}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {fullNameToShortName(extFullName)}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p>
-          {intl.formatMessage({
-            id: 'page.businesses.card-modal.none-abilities',
-          })}
-        </p>
-      );
-    const usedAbilitiesModalTitle = intl.formatMessage({
-      id: 'page.businesses.card-modal.used-abilities',
-    });
-
-    const usedAbilitiesModalContent = <ExtensionPointInfoTable businessInfo={item} abilities={abilities} extensionPoints={extensionPoints} />;
-
-    return (
-      <Card
-        hoverable
-        className={styles.card}
-        actions={[
-          <Button
-            key="source-code"
-            color="primary"
-            variant="text"
-            onClick={() => showModal(sourceCodeModalTitle, sourceCodeModalContent)}
-          >
-            {intl.formatMessage({ id: 'page.businesses.card-btn.source-code' })}
-          </Button>,
-
-          <Button
-            key="extension-implementation"
-            color="primary"
-            variant="text"
-            onClick={() => showModal(implExtModalTitle, implExtModalContent)}
-          >
-            {intl.formatMessage({ id: 'page.businesses.card-btn.ext-impl' })}
-          </Button>,
-
-          <Button
-            key="used-abilities"
-            color="primary"
-            variant="text"
-            onClick={() => showModal(usedAbilitiesModalTitle, usedAbilitiesModalContent, 1000)}
-          >
-            {intl.formatMessage({ id: 'page.businesses.card-btn.used-abilities' })}
-          </Button>,
-        ]}
-      >
-        <Card.Meta
-          avatar={<LetterAvatar letter={avatarLetter} />}
-          title={<a>{item.code}</a>}
-          description={
-            <Paragraph className={styles.item} ellipsis={{ rows: 4 }}>
-              {item.classInfo?.comment}
-            </Paragraph>
-          }
-        />
-      </Card>
-    );
-  };
+  const { data: abilities = [] } = useRequest(getAllAbilities);
+  const { data: extensionPoints = [] } = useRequest(getAllExtensionPoints);
 
   return (
-    <>
-      <PageContent<API.BusinessInfo>
-        id={(item) => item.code}
-        searchPlaceholderI18nId="page.businesses.search-placeholder"
-        pageHeadContent={pageHeadContent}
-        dataFetcher={getAllBusiness}
-        searchItemFilter={searchItemFilter}
-        renderItem={renderListItemContent}
-      />
-
-      <Modal
-        width={modalWidth}
-        title={modalInfo.title}
-        footer={null}
-        open={isModalOpen}
-        onCancel={handleCancel}
-      >
-        {modalInfo.content}
-      </Modal>
-    </>
+    <PageContent<API.BusinessInfo>
+      id={(item) => item.code}
+      descriptionI18nId="page.businesses.desc"
+      searchPlaceholderI18nId="page.businesses.search-placeholder"
+      dataFetcher={getAllBusiness}
+      searchItemFilter={matches}
+      renderItem={(item) => (
+        <CatalogCard
+          title={item.code}
+          classInfo={item.classInfo}
+          actions={[
+            {
+              key: 'source-code',
+              buttonI18nId: 'page.businesses.card-btn.source-code',
+              titleI18nId: 'page.businesses.card-modal.source-code',
+              content: <CodeHighlight code={item.classInfo?.sourceCode || ''} language="java" />,
+            },
+            {
+              key: 'extension-implementation',
+              buttonI18nId: 'page.businesses.card-btn.ext-impl',
+              titleI18nId: 'page.businesses.card-modal.ext-impl',
+              content:
+                item.implExtensionPoints.length > 0 ? (
+                  <ExtensionPointLinks fullNames={item.implExtensionPoints} />
+                ) : (
+                  <p>{intl.formatMessage({ id: 'page.businesses.card-modal.none-ext-impl' })}</p>
+                ),
+            },
+            {
+              key: 'used-abilities',
+              buttonI18nId: 'page.businesses.card-btn.used-abilities',
+              titleI18nId: 'page.businesses.card-modal.used-abilities',
+              width: 1000,
+              content: (
+                <ExtensionPointInfoTable
+                  businessInfo={item}
+                  abilities={abilities}
+                  extensionPoints={extensionPoints}
+                />
+              ),
+            },
+          ]}
+        />
+      )}
+    />
   );
 };
 

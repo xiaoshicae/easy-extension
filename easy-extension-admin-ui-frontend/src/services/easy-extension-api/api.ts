@@ -1,75 +1,35 @@
 import { request } from '@umijs/max';
 import { resolveBasePath } from './util';
 
+/** 单页条数，与后端允许的上限一致 (Consts.DEFAULT_MAX_PAGINATION_LIMIT) */
+const PAGE_SIZE = 500;
+
+const get = <T>(path: string, params?: Record<string, number>) =>
+  request<T>(`${resolveBasePath()}/easy-extension-api${path}`, { method: 'GET', params });
+
+/** 逐页取完整个列表：搜索和分页都在浏览器里做，缺一页就会搜不到 */
+const getAll = async <T>(path: string): Promise<{ data: T[] }> => {
+  const data: T[] = [];
+  for (;;) {
+    const page = await get<{ data: T[]; total: number }>(path, {
+      offset: data.length,
+      limit: PAGE_SIZE,
+    });
+    data.push(...page.data);
+    if (page.data.length === 0 || data.length >= page.total) {
+      return { data };
+    }
+  }
+};
+
 /** 配置信息 */
-export async function getConfigInfo(options?: { [key: string]: any }) {
-  return request<{
-    data: API.ConfigInfo;
-  }>(resolveBasePath() + '/easy-extension-api/config-info', {
-    method: 'GET',
-    ...(options || {}),
-  });
-}
+export const getConfigInfo = () => get<{ data: API.ConfigInfo }>('/config-info');
 
-/** 扩展点实现生效条件的匹配参数 */
-export async function getMatcherParamInfo(options?: { [key: string]: any }) {
-  return request<{
-    data: API.MatcherParamInfo;
-  }>(resolveBasePath() + '/easy-extension-api/matcher-param', {
-    method: 'GET',
-    ...(options || {}),
-  });
-}
+/** 全部扩展点 */
+export const getAllExtensionPoints = () => getAll<API.ExtensionPointInfo>('/extension-points');
 
-/** 扩展点默认实现 */
-export async function getDefaultImplInfo(options?: { [key: string]: any }) {
-  return request<{
-    data: API.DefaultImplInfo;
-  }>(resolveBasePath() + '/easy-extension-api/default-implementation', {
-    method: 'GET',
-    ...(options || {}),
-  });
-}
+/** 全部能力 */
+export const getAllAbilities = () => getAll<API.AbilityInfo>('/abilities');
 
-/** 刷新缓存 */
-export async function refreshCache(options?: { [key: string]: any }) {
-  return request<{
-    data: null;
-  }>(resolveBasePath() + '/easy-extension-api/cache/refresh', {
-    method: 'POST',
-    ...(options || {}),
-  });
-}
-
-/** 扩展点列表 (支持分页) */
-export async function getAllExtensionPoints(params?: { offset?: number; limit?: number }, options?: { [key: string]: any }) {
-  return request<{
-    data: Array<API.ExtensionPointInfo>;
-  }>(resolveBasePath() + '/easy-extension-api/extension-points', {
-    method: 'GET',
-    params: { offset: 0, limit: 50, ...params },
-    ...(options || {}),
-  });
-}
-
-/** 能力列表 (支持分页) */
-export async function getAllAbilities(params?: { offset?: number; limit?: number }, options?: { [key: string]: any }) {
-  return request<{
-    data: Array<API.AbilityInfo>;
-  }>(resolveBasePath() + '/easy-extension-api/abilities', {
-    method: 'GET',
-    params: { offset: 0, limit: 50, ...params },
-    ...(options || {}),
-  });
-}
-
-/** 业务列表 (支持分页) */
-export async function getAllBusiness(params?: { offset?: number; limit?: number }, options?: { [key: string]: any }) {
-  return request<{
-    data: Array<API.BusinessInfo>;
-  }>(resolveBasePath() + '/easy-extension-api/businesses', {
-    method: 'GET',
-    params: { offset: 0, limit: 50, ...params },
-    ...(options || {}),
-  });
-}
+/** 全部业务 */
+export const getAllBusiness = () => getAll<API.BusinessInfo>('/businesses');

@@ -15,7 +15,6 @@ export default {
   // page extension points
   'page.extension-point-list.desc':
     '扩展点是系统提供的扩展能力，本质就是一个接口，业务方通过自定义实现进行扩展。',
-  'page.extension-point-list.doc': '接入文档',
   'page.extension-point-list.search-placeholder': '请输入扩展点名称，描述等信息',
   'page.extension-point-list.card-modal.api-define': '扩展点定义',
   'page.extension-point-list.card-btn.api-define': '扩展点定义',
@@ -41,7 +40,7 @@ export default {
   'page.businesses.card-btn.ext-impl': '扩展点实现',
   'page.businesses.card-modal.used-abilities': '业务和能力实现的扩展点冲突分析',
   'page.businesses.card-btn.used-abilities': '能力冲突分析',
-  'page.businesses.card-modal.none-abilities': '未使用任何能力',
+  'page.businesses.card-modal.none-ext-impl': '未自定义实现任何扩展点',
 
   'page.businesses.extension-point-info-table.desc': '业务和能力如果实现了相同的扩展点，那扩展点执行就有可能出现冲突，系统会按业务 abilities 里声明的顺序依次判断并选择生效的实现。',
   'page.businesses.extension-point-info-table.tip': '✅ 表示实现了该扩展点',

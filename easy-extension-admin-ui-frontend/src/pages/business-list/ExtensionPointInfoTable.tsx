@@ -5,28 +5,18 @@ import React from 'react';
 import {parseModulePath} from '@/utils/path_util';
 import {createStyles} from 'antd-style';
 import {useIntl} from 'react-intl';
-import {QuestionCircleOutlined, QuestionCircleTwoTone} from "@ant-design/icons";
+import {QuestionCircleTwoTone} from "@ant-design/icons";
 
-const useStyle = createStyles(({css}) => {
-  const antCls = 'ant';
-  return {
-    rowBiz: {
-      backgroundColor: '#ffe7e7',
-    },
-    customTable: css`
-      ${antCls}-table {
-        ${antCls}-table-container {
-          ${antCls}-table-body,
-          ${antCls}-table-content {
-            scrollbar-width: thin;
-            scrollbar-color: #eaeaea transparent;
-            scrollbar-gutter: stable;
-          }
-        }
-      }
-    `,
-  };
-});
+const useStyle = createStyles(({css}) => ({
+  customTable: css`
+    .ant-table-body,
+    .ant-table-content {
+      scrollbar-width: thin;
+      scrollbar-color: #eaeaea transparent;
+      scrollbar-gutter: stable;
+    }
+  `,
+}));
 
 export interface TableDataInfo {
   dataSource: TableDataType[];
@@ -208,8 +198,8 @@ const buildBusinessUsedAbilitiesTableDatasource = (
       onCell: (data, index) => {
         return extInstanceCnt <= 1 ? {} : {
           style: {
-            borderLeft: `1px solid ${borderColor}`, // 设置背景色
-            borderRight: `1px solid ${borderColor}`, // 设置背景色
+            borderLeft: `1px solid ${borderColor}`,
+            borderRight: `1px solid ${borderColor}`,
             borderBottom: index === rowNums - 1 ? `1px solid ${borderColor}` : '',
           }
         }
@@ -217,9 +207,9 @@ const buildBusinessUsedAbilitiesTableDatasource = (
       onHeaderCell: (data, index) => {
         return extInstanceCnt <= 1 ? {} : {
           style: {
-            borderTop: `1px solid ${borderColor}`, // 设置背景色
-            borderLeft: `1px solid ${borderColor}`, // 设置背景色
-            borderRight: `1px solid ${borderColor}`, // 设置背景色
+            borderTop: `1px solid ${borderColor}`,
+            borderLeft: `1px solid ${borderColor}`,
+            borderRight: `1px solid ${borderColor}`,
           }
         }
       },
@@ -284,7 +274,6 @@ const ExtensionPointInfoTable: React.FC<ExtensionPointInfoTableProps> = ({
         columns={columns}
         dataSource={dataSource}
         scroll={{x: 'max-content'}}
-        // rowClassName={(record) => record.instanceType === 'business'? styles.rowBiz : ''}
       />
     </>
   );
