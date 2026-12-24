@@ -15,6 +15,11 @@
     ]]></description>
 
     <change-notes><![CDATA[
+    <h3>2.1.2</h3>
+    <ul>
+        <li>The gutter popup and the tool window now build the resolution chain with the same code; no change in behaviour</li>
+        <li>The description now says that Easy-Extension 4.x or later is supported, which includes 5.x</li>
+    </ul>
     <h3>2.1.1</h3>
     <ul>
         <li>No longer uses the read-action API deprecated in IntelliJ IDEA 2026.1</li>
