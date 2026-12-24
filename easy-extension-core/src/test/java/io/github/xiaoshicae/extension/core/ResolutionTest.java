@@ -92,7 +92,13 @@ public class ResolutionTest {
 
         ResolutionException e = assertThrows(ResolutionException.class, () -> context.resolve(Param.of("unknown")));
         assertEquals(Reason.NO_BUSINESS_MATCHED, e.reason());
-        assertEquals("no business matched", e.getMessage());
+        assertEquals("no business matched: every match returned false, 1 business(es) registered; check what the param is built from and the match method "
+                + "of the business, or answer such calls with the default implementations: "
+                + "easy-extension.allow-unknown-business=true (without Spring: builder.strict(false))", e.getMessage());
+
+        e = assertThrows(ResolutionException.class,
+                () -> Fixtures.base().business(BusinessDefinition.of("biz.any", param -> false, new Object())).build().resolve(null));
+        assertTrue(e.getMessage().startsWith("no business matched: the matcher param is null, 1 business(es) registered"), e.getMessage());
     }
 
     @Test

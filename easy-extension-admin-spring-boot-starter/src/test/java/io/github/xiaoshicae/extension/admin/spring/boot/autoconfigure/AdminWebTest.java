@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -178,5 +180,28 @@ public class AdminWebTest {
     public void testHalfConfiguredCredentialsFailTheStartup() {
         assertEquals("password must not be empty", startupFailure("--easy-extension.admin.auth.basic.username=admin"));
         assertEquals("username must not be empty", startupFailure("--easy-extension.admin.auth.basic.password=s3cr3t"));
+    }
+
+    /** How often a start with these arguments warns that the admin is open. */
+    private static long openAccessWarnings(String... args) {
+        // Spring Boot resets logback while starting, which drops appenders: read the console instead
+        PrintStream console = System.out;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            start(with(args, "--logging.level." + EasyExtensionAdminAutoConfiguration.class.getName() + "=WARN")).close();
+        } finally {
+            System.setOut(console);
+        }
+        return captured.toString(StandardCharsets.UTF_8).lines()
+                .filter(line -> line.contains("the admin at [/easy-extension-admin] has no authentication of its own")).count();
+    }
+
+    @Test
+    public void testAnOpenAdminIsReportedAtStartup() {
+        assertEquals(1, openAccessWarnings());
+        assertEquals(1, openAccessWarnings("--spring.main.lazy-initialization=true"));
+        assertEquals(0, openAccessWarnings(BASIC_AUTH));
+        assertEquals(0, openAccessWarnings("--easy-extension.admin.enable=false"));
     }
 }

@@ -27,7 +27,8 @@ public @interface Business {
     /**
      * Abilities mounted by this business, and the position of the business itself, as a precedence order:
      * earlier entries win. List {@link Self} to place the business's own implementation; if it is not
-     * listed, the business comes first.
+     * listed, the business comes first, and an ability never answers for an extension point the business
+     * implements too (logged as a warning at startup).
      * <pre>{@code
      * abilities = { FreeShipping.class }                  // business, then FreeShipping
      * abilities = { FreeShipping.class, Self.class }      // FreeShipping overrides the business

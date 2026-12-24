@@ -28,7 +28,7 @@ public interface Resolution {
 
     /**
      * All implementations of the extension point in precedence order, the default implementation last.
-     * Never empty: the default implementation is always last.
+     * Never empty: the default implementation takes part even if a business or an ability matched.
      */
     <E> List<E> all(Class<E> point);
 
@@ -52,7 +52,11 @@ public interface Resolution {
         return results;
     }
 
-    /** Calls {@code invoker} on every implementation of {@link #all(Class)} and folds the results with {@code accumulator}, starting from {@code identity}. */
+    /**
+     * Calls {@code invoker} on every implementation of {@link #all(Class)} and folds the results with {@code accumulator},
+     * starting from {@code identity}. The default implementation takes part: when adding up, it should return the
+     * neutral value (e.g. zero).
+     */
     default <E, R> R invokeReduce(Class<E> point, Function<E, R> invoker, R identity, BinaryOperator<R> accumulator) {
         R result = identity;
         for (E extension : all(point)) {

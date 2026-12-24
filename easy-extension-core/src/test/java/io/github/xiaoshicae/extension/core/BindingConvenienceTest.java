@@ -96,7 +96,7 @@ public class BindingConvenienceTest {
                 () -> context.runWith(Param.of("nobody"), () -> fail("must not run")));
 
         assertEquals(Reason.NO_BUSINESS_MATCHED, e.reason());
-        assertEquals("no business matched", e.getMessage());
+        assertTrue(e.getMessage().startsWith("no business matched: every match returned false"), e.getMessage());
         assertNothingBound();
     }
 
