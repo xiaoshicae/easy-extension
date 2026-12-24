@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.1.0 (2026-12-24)
 
 ### Security
 - Admin: HTTP Basic (and any `AdminAuthenticationProvider`) could be bypassed. The check compared the raw request URI with the admin path, so it never applied under a `server.servlet.context-path` or `spring.mvc.servlet.path`, and spellings such as `/easy-extension-admin;x=1/...` got around it; the API returns source code. Authentication now depends on the controller that answers, not on the path. **Upgrade if the admin module is reachable by anyone who should not read the sources**, all versions with `easy-extension.admin.auth` are affected.
@@ -28,7 +28,6 @@
 - Admin: `ExtensionInfoService` returns unmodifiable lists.
 - Admin: `metadata.json` is read with Jackson 3 (`tools.jackson.core:jackson-databind`, which `spring-boot-starter-web` brings anyway); an application that excludes it cannot run the admin module.
 - Admin: the bean `adminAuthenticationFilterRegistration` is replaced by `easyExtensionAdminAuthenticationInterceptor`; the module no longer depends on `webjars-locator-lite`: an application that relied on it transitively for version-less `/webjars/...` URLs has to declare it.
-
 - Core: the message of `NO_BUSINESS_MATCHED` says whether the matcher param was `null`, how many businesses are registered and what to do; the registered codes are logged at DEBUG. It still starts with `no business matched`; match on `reason()`, not on the text.
 - Core: a mounted ability that can never be the first choice for an extension point, because the business implements it too and does not list `Self`, is a warning at startup. The resolution order is unchanged; list `Self` explicitly to end the warning.
 - Admin: a warning at startup if there is no `AdminAuthenticationProvider`, i.e. the admin has no authentication of its own.
