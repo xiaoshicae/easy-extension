@@ -40,17 +40,18 @@ intellijPlatform {
 
         ideaVersion {
             sinceBuild = "251"
-            untilBuild = "262.*"
+            // no untilBuild, as JetBrains recommends: new IDE versions work without a new release of the plugin;
+            // if one turns out to be incompatible, the range can be limited on JetBrains Marketplace
         }
     }
     buildSearchableOptions = false
 
     pluginVerification {
         ides {
-            // latest patch of every major release within sinceBuild..untilBuild, used by ./gradlew verifyPlugin
+            // latest patch of every major release from sinceBuild on, used by ./gradlew verifyPlugin
             listOf("2025.1.7", "2025.2.6").forEach { create(IntelliJPlatformType.IntellijIdeaCommunity, it) }
             // from 2025.3 IntelliJ IDEA ships as a single unified distribution, there is no separate Community build
-            listOf("2025.3.6", "2026.1.5", "2026.2.3").forEach { create(IntelliJPlatformType.IntellijIdea, it) }
+            listOf("2025.3.6", "2026.1.5", "2026.2.3", "2026.3.2").forEach { create(IntelliJPlatformType.IntellijIdea, it) }
         }
     }
 }
