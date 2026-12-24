@@ -7,9 +7,9 @@ import java.util.List;
  * Which implementation {@code first(extensionPointType)} would pick and why, without calling anything.
  *
  * @param extensionPointType the queried extension point
- * @param candidates         the chain in precedence order, then the default implementation if there is one; each says
+ * @param candidates         the chain in precedence order, then the default implementation; each says
  *                           whether it implements {@code extensionPointType}
- * @param selected           the first candidate that implements it, {@code null} if none would answer
+ * @param selected           the first candidate that implements it; at the latest the default implementation
  * @param <E>                extension point type
  */
 public record ExtensionExplanation<E>(Class<E> extensionPointType, List<Candidate> candidates, Candidate selected) {

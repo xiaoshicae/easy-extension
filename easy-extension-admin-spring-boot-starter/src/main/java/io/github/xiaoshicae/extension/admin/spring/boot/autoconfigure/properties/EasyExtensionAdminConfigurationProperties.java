@@ -1,12 +1,9 @@
 package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.properties;
 
-import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
 
-@Validated
 @ConfigurationProperties("easy-extension.admin")
 public class EasyExtensionAdminConfigurationProperties {
     /**
@@ -19,7 +16,7 @@ public class EasyExtensionAdminConfigurationProperties {
      * 管理后台访问的path
      * path of admin
      */
-    @NotBlank(message = "Admin path must not be blank")
+    // a literal, not Consts.DEFAULT_ROOT_PATH: the generated configuration metadata only picks up literals
     private String path = "/easy-extension-admin";
 
     /**
@@ -57,9 +54,6 @@ public class EasyExtensionAdminConfigurationProperties {
         return enable;
     }
 
-    /**
-     * @see enable
-     */
     public void setEnable(Boolean enable) {
         this.enable = enable;
     }
@@ -68,9 +62,6 @@ public class EasyExtensionAdminConfigurationProperties {
         return path;
     }
 
-    /**
-     * @see path
-     */
     public void setPath(String path) {
         if (path == null || path.isBlank()) {
             throw new IllegalArgumentException("Admin path must not be null or blank");
@@ -82,9 +73,6 @@ public class EasyExtensionAdminConfigurationProperties {
         return docUrl;
     }
 
-    /**
-     * @see docUrl
-     */
     public void setDocUrl(String docUrl) {
         this.docUrl = docUrl;
     }

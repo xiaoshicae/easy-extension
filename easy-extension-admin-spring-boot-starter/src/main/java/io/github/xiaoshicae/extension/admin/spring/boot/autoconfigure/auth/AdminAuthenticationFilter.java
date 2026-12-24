@@ -1,5 +1,6 @@
 package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.auth;
 
+import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.properties.Consts;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,7 +26,7 @@ public class AdminAuthenticationFilter extends OncePerRequestFilter {
     public AdminAuthenticationFilter(List<AdminAuthenticationProvider> providers, String adminPath) {
         this.delegate = new AdminAuthenticationInterceptor(providers);
         this.adminApi = PathPatternParser.defaultInstance.parse(
-                (adminPath != null ? adminPath : "/easy-extension-admin") + "/easy-extension-api/**");
+                (adminPath != null ? adminPath : Consts.DEFAULT_ROOT_PATH) + Consts.API_URL_SUFFIX + "/**");
     }
 
     @Override

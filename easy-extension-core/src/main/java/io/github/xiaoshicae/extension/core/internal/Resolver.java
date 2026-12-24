@@ -33,13 +33,11 @@ final class Resolver<T> {
             int position = 0;
             for (MountInfo mount : business.mounts()) {
                 if (mount.isSelf()) {
-                    chain.add(new ChainItem(business.code(), ResolveTrace.EntryType.BUSINESS, position,
-                            business.impl(), business.userClass(), business.points()));
+                    chain.add(new ChainItem(business.code(), ResolveTrace.EntryType.BUSINESS, position, business.provider()));
                 } else {
                     Registry.AbilityEntry<T> ability = registry.abilities().get(mount.abilityCode());
                     if (ability.matcher().match(param)) {
-                        chain.add(new ChainItem(ability.code(), ResolveTrace.EntryType.ABILITY, position,
-                                ability.impl(), ability.userClass(), ability.points()));
+                        chain.add(new ChainItem(ability.code(), ResolveTrace.EntryType.ABILITY, position, ability.provider()));
                     } else {
                         skipped.add(new ResolveTrace.SkippedAbility(ability.code(), position, "ability.match() returned false"));
                     }

@@ -33,7 +33,9 @@ public final class ExtensionPointBeanNameGenerator {
      * {@code List<X>} gets the all-matched proxy of {@code X}, any other type gets its first-matched proxy.
      *
      * @return the bean name, or {@code null} for a {@code List} without a resolvable element type
+     * @deprecated no longer used by the framework.
      */
+    @Deprecated(since = "5.1.0", forRemoval = true)
     public static String genInjectBeanName(ResolvableType type) {
         if (type.resolve() == List.class) {
             Class<?> element = type.getGeneric(0).resolve();

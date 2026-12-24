@@ -75,13 +75,13 @@ final class DefaultExtensionContext<T> implements ExtensionContext<T> {
 
     @Override
     public <E> E proxy(Class<E> point) {
-        requireRegistered(point);
+        registry.defaultOf(point); // fails now, not on the first call, if the extension point is not registered
         return ExtensionProxies.proxy(this, point);
     }
 
     @Override
     public <E> List<E> proxyAll(Class<E> point) {
-        requireRegistered(point);
+        registry.defaultOf(point); // fails now, not on the first call, if the extension point is not registered
         return ExtensionProxies.proxyAll(this, point);
     }
 
@@ -93,13 +93,6 @@ final class DefaultExtensionContext<T> implements ExtensionContext<T> {
     private static String threadLabel(Thread thread) {
         // virtual threads have an empty name
         return thread.getName().isEmpty() ? "virtual-" + thread.threadId() : thread.getName();
-    }
-
-    private void requireRegistered(Class<?> point) {
-        if (point == null || !registry.points().containsKey(point)) {
-            throw new ResolutionException(ResolutionException.Reason.EXTENSION_NOT_FOUND,
-                    "extension point [" + (point == null ? null : point.getName()) + "] is not registered");
-        }
     }
 
     private final class DefaultBinding implements Binding {

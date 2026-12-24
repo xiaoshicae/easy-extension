@@ -257,6 +257,16 @@ ExtensionContext<OrderMatchParam> context = ExtensionContext.<OrderMatchParam>bu
 
 装配时校验,违反则启动失败。
 
+### 给扩展点加切面
+
+注入的扩展点是代理,调用再转给选中的实现,两者都是 Spring Bean。切点写在**扩展点接口**上时,一次调用会触发**两次**:代理一次,实现一次。计数、耗时、日志这类切面会重复,切点应再限定到实现类:
+
+```java
+@Around("execution(* com.example.Pay.*(..)) && @within(io.github.xiaoshicae.extension.core.annotation.Business)")
+```
+
+能力和默认实现同理,换成 `@Ability`、`@DefaultImplementation`。不要只写 `@within(...)`,否则 `match` 方法也会触发切面。
+
 ### 排查"为什么选了这个实现"
 
 ```java

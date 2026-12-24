@@ -1,8 +1,6 @@
 package io.github.xiaoshicae.extension.core.internal;
 
 import io.github.xiaoshicae.extension.core.Resolution;
-import io.github.xiaoshicae.extension.core.exception.ResolutionException;
-import io.github.xiaoshicae.extension.core.exception.ResolutionException.Reason;
 import io.github.xiaoshicae.extension.core.trace.ExtensionExplanation;
 import io.github.xiaoshicae.extension.core.trace.ResolveTrace;
 
@@ -33,10 +31,10 @@ final class DefaultResolution<T> implements Resolution {
 
     @Override
     public <E> E first(Class<E> point) {
-        Registry.DefaultEntry fallback = fallbackOf(point);
+        Provider fallback = registry.defaultOf(point);
         for (ChainItem item : chain) {
-            if (item.points().contains(point)) {
-                return point.cast(item.impl());
+            if (item.provider().provides(point)) {
+                return point.cast(item.provider().impl());
             }
         }
         return point.cast(fallback.impl());
@@ -44,11 +42,11 @@ final class DefaultResolution<T> implements Resolution {
 
     @Override
     public <E> List<E> all(Class<E> point) {
-        Registry.DefaultEntry fallback = fallbackOf(point);
+        Provider fallback = registry.defaultOf(point);
         List<E> result = new ArrayList<>();
         for (ChainItem item : chain) {
-            if (item.points().contains(point)) {
-                addDistinct(result, point.cast(item.impl()));
+            if (item.provider().provides(point)) {
+                addDistinct(result, point.cast(item.provider().impl()));
             }
         }
         addDistinct(result, point.cast(fallback.impl()));
@@ -62,12 +60,12 @@ final class DefaultResolution<T> implements Resolution {
 
     @Override
     public <E> ExtensionExplanation<E> explain(Class<E> point) {
-        Registry.DefaultEntry fallback = fallbackOf(point);
+        Provider fallback = registry.defaultOf(point);
         List<ExtensionExplanation.Candidate> candidates = new ArrayList<>();
         ExtensionExplanation.Candidate selected = null;
         for (ChainItem item : chain) {
             ExtensionExplanation.Candidate candidate = new ExtensionExplanation.Candidate(item.code(), item.position(),
-                    item.type(), item.userClass(), item.points().contains(point));
+                    item.type(), item.provider().userClass(), item.provider().provides(point));
             candidates.add(candidate);
             if (selected == null && candidate.implementsExtensionPoint()) {
                 selected = candidate;
@@ -90,17 +88,5 @@ final class DefaultResolution<T> implements Resolution {
             }
         }
         list.add(extension);
-    }
-
-    /**
-     * The default implementation of a registered extension point; every registered point has one.
-     */
-    private Registry.DefaultEntry fallbackOf(Class<?> point) {
-        Registry.DefaultEntry fallback = point == null ? null : registry.defaults().get(point);
-        if (fallback == null) {
-            throw new ResolutionException(Reason.EXTENSION_NOT_FOUND,
-                    String.format("extension point [%s] is not registered", point == null ? null : point.getName()));
-        }
-        return fallback;
     }
 }

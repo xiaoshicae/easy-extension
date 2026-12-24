@@ -15,7 +15,7 @@ public class ResolutionException extends ExtensionException {
         NO_BUSINESS_MATCHED,
         /** More than one business matched (in strict and non-strict mode alike). */
         MULTIPLE_BUSINESSES_MATCHED,
-        /** No implementation, and no default implementation, for the extension point. */
+        /** The extension point is not registered; a registered one always has a default implementation. */
         EXTENSION_NOT_FOUND
     }
 

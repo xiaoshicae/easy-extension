@@ -35,7 +35,7 @@
 - Docs: the quick start begins with a business code and one business; abilities come after it.
 
 ### Deprecated
-- For removal in 6.0 (compiler warnings): `AdminAuthenticationFilter`, `EasyExtensionAdminAutoConfiguration.adminAuthenticationFilterRegistration`, `ExtensionInfoService.onContextRefreshed`, `ClassUtils.resolveClassWithAnn` / `getClass` / `getClassComment`, `Response.Fail`.
+- For removal in 6.0 (compiler warnings): `AdminAuthenticationFilter`, `EasyExtensionAdminAutoConfiguration.adminAuthenticationFilterRegistration`, `ExtensionInfoService.onContextRefreshed`, `ClassUtils.resolveClassWithAnn` / `getClass` / `getClassComment`, `Response.Fail`, `Consts.ADMIN_HOME_PATH` (use `DEFAULT_ROOT_PATH`), `ExtensionPointBeanNameGenerator.genInjectBeanName`.
 
 ## 5.0.0 (2026-10-10)
 

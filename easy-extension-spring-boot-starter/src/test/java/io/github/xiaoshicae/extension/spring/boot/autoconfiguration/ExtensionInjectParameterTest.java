@@ -85,14 +85,19 @@ public class ExtensionInjectParameterTest {
         }
     }
 
+    public static class UnscannedFieldConsumer {
+        @ExtensionInject
+        MinimalConfig.Greeting greeting;
+    }
+
     @Test
     public void testAnUnscannedExtensionPointIsAnErrorInsteadOfAnArbitraryImplementation() {
-        for (Class<?> consumer : List.of(UnscannedConsumer.class, UnscannedListConsumer.class)) {
+        for (Class<?> consumer : List.of(UnscannedConsumer.class, UnscannedListConsumer.class, UnscannedFieldConsumer.class)) {
             runner.withBean(MinimalConfig.Greeting.class, () -> () -> "hello").withUserConfiguration(consumer).run(context -> {
                 Throwable failure = context.getStartupFailure();
                 assertNotNull(failure, consumer.getSimpleName());
-                assertTrue(failure.getMessage().contains("@ExtensionInject cannot inject extension point ["
-                        + MinimalConfig.Greeting.class.getName() + "]: it was not scanned"), failure.getMessage());
+                assertTrue(failure.getMessage().contains("@ExtensionInject cannot inject ["
+                        + MinimalConfig.Greeting.class.getName() + "]: it is not a scanned extension point"), failure.getMessage());
             });
         }
     }
