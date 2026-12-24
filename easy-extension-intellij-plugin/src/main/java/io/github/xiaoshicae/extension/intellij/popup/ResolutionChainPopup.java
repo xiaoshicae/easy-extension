@@ -5,7 +5,6 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.ui.popup.JBPopup;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
-import com.intellij.pom.Navigatable;
 import com.intellij.psi.PsiClass;
 import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.JBScrollPane;
@@ -64,12 +63,8 @@ public final class ResolutionChainPopup {
         tree.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    Navigatable target = ExtensionNode.selectedTarget(tree);
-                    if (target != null) {
-                        popup.cancel();
-                        target.navigate(true);
-                    }
+                if (e.getClickCount() == 2 && ExtensionNode.navigateToSelected(tree)) {
+                    popup.cancel();
                 }
             }
         });

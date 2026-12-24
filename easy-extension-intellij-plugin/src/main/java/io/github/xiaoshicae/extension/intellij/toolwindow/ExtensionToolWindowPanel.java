@@ -8,7 +8,6 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Computable;
-import com.intellij.pom.Navigatable;
 import com.intellij.psi.PsiClass;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.treeStructure.Tree;
@@ -53,7 +52,7 @@ public class ExtensionToolWindowPanel extends JPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (e.getClickCount() == 2) {
-                    navigateToSource();
+                    ExtensionNode.navigateToSelected(tree);
                 }
             }
         });
@@ -131,13 +130,6 @@ public class ExtensionToolWindowPanel extends JPanel {
             node.setUserObject(new ExtensionNode(String.format("%s  [%d Business]", extensionPoint.getName(), businessCount),
                     extensionPoint, ExtensionNode.Kind.EXTENSION_POINT));
             root.add(node);
-        }
-    }
-
-    private void navigateToSource() {
-        Navigatable target = ExtensionNode.selectedTarget(tree);
-        if (target != null) {
-            target.navigate(true);
         }
     }
 
