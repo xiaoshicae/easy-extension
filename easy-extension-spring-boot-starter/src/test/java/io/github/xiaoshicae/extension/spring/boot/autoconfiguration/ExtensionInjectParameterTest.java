@@ -9,6 +9,7 @@ import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Doma
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Domain.RetailBusiness;
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Domain.Ship;
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.DomainConfig;
+import io.github.xiaoshicae.extension.spring.boot.minimalfixture.MinimalConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -71,5 +72,33 @@ public class ExtensionInjectParameterTest {
             assertNull(context.getStartupFailure());
             assertTrue(context.getBean(CollectionConsumer.class).set.contains(context.getBean(RetailBusiness.class)));
         });
+    }
+
+    /** Uses an extension point that is outside of the scanned packages, although a bean implements it. */
+    public static class UnscannedConsumer {
+        public UnscannedConsumer(@ExtensionInject MinimalConfig.Greeting greeting) {
+        }
+    }
+
+    public static class UnscannedListConsumer {
+        public UnscannedListConsumer(@ExtensionInject List<MinimalConfig.Greeting> greetings) {
+        }
+    }
+
+    public static class UnscannedFieldConsumer {
+        @ExtensionInject
+        MinimalConfig.Greeting greeting;
+    }
+
+    @Test
+    public void testAnUnscannedExtensionPointIsAnErrorInsteadOfAnArbitraryImplementation() {
+        for (Class<?> consumer : List.of(UnscannedConsumer.class, UnscannedListConsumer.class, UnscannedFieldConsumer.class)) {
+            runner.withBean(MinimalConfig.Greeting.class, () -> () -> "hello").withUserConfiguration(consumer).run(context -> {
+                Throwable failure = context.getStartupFailure();
+                assertNotNull(failure, consumer.getSimpleName());
+                assertTrue(failure.getMessage().contains("@ExtensionInject cannot inject ["
+                        + MinimalConfig.Greeting.class.getName() + "]: it is not a scanned extension point"), failure.getMessage());
+            });
+        }
     }
 }

@@ -1,7 +1,6 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.postprocessor;
 
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject;
-import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.beannamegenerator.ExtensionPointBeanNameGenerator;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.PropertyValues;
 import org.springframework.beans.factory.BeanCreationException;
@@ -17,7 +16,6 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -69,16 +67,7 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
     }
 
     private void inject(Object bean, String beanName, Field field) {
-        String injectBeanName = buildInjectBeanName(field);
-        Object dependency;
-        try {
-            dependency = Objects.requireNonNull(beanFactory).getBean(injectBeanName);
-        } catch (BeansException e) {
-            throw new BeanCreationException(String.format(
-                    "%s of class [%s] failed to resolve @ExtensionInject dependency for field [%s]: no bean [%s] found. " +
-                    "Ensure the extension point interface is in a scanned package (the application package, or add it with @ExtensionScan).",
-                    beanName, bean.getClass(), field.getName(), injectBeanName), e);
-        }
+        Object dependency = findProxy(beanName, field);
         try {
             ReflectionUtils.makeAccessible(field);
         } catch (RuntimeException e) {
@@ -97,13 +86,18 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
         }
     }
 
-    private String buildInjectBeanName(Field field) {
-        String beanName = ExtensionPointBeanNameGenerator.genInjectBeanName(ResolvableType.forField(field));
-        if (beanName == null) {
+    private Object findProxy(String beanName, Field field) {
+        ExtensionInjectTarget target = ExtensionInjectTarget.of(ResolvableType.forField(field));
+        if (target == null) {
             throw new BeanCreationException(String.format(
                     "@ExtensionInject on field [%s] of class [%s] requires a generic type parameter, e.g., List<MyExtension>",
                     field.getName(), field.getDeclaringClass().getName()));
         }
-        return beanName;
+        Object proxy = target.findProxy(beanFactory);
+        if (proxy == null) {
+            throw new BeanCreationException(beanName, String.format("field [%s] of class [%s]: %s",
+                    field.getName(), field.getDeclaringClass().getName(), target.notScannedMessage()));
+        }
+        return proxy;
     }
 }

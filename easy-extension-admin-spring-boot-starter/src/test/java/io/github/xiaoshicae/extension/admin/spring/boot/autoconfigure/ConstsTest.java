@@ -9,7 +9,7 @@ class ConstsTest {
 
     @Test
     void shouldHaveCorrectDefaults() {
-        assertEquals("/easy-extension-admin", Consts.ADMIN_HOME_PATH);
+        assertEquals("/easy-extension-admin", Consts.DEFAULT_ROOT_PATH);
         assertEquals("/easy-extension-api", Consts.API_URL_SUFFIX);
         assertEquals("/easy-extension-admin-ui/latest/index.html", Consts.ADMIN_UI_RESOURCE_HOME_PATH);
         assertEquals("latest", Consts.ADMIN_UI_VERSION);
@@ -19,8 +19,8 @@ class ConstsTest {
     @Test
     void shouldNotUseSpelExpressions() {
         // Ensure paths are plain strings, not SpEL expressions
-        assertFalse(Consts.ADMIN_HOME_PATH.contains("${"));
-        assertFalse(Consts.ADMIN_HOME_PATH.contains("#{"));
+        assertFalse(Consts.DEFAULT_ROOT_PATH.contains("${"));
+        assertFalse(Consts.DEFAULT_ROOT_PATH.contains("#{"));
         assertFalse(Consts.API_URL_SUFFIX.contains("${"));
         assertFalse(Consts.API_URL_SUFFIX.contains("#{"));
     }

@@ -1,5 +1,6 @@
 package io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure;
 
+import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.properties.Consts;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.properties.EasyExtensionAdminConfigurationProperties;
 import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
@@ -13,7 +14,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class EasyExtensionWebMvcConfigurer implements WebMvcConfigurer {
     private static final String UI_PATTERN = "/easy-extension-admin-ui/**";
     private static final String UI_LOCATION = "classpath:/META-INF/resources/webjars/easy-extension-admin-ui/";
-    private static final String API_PATTERN = "/easy-extension-api/**";
+    private static final String API_PATTERN = Consts.API_URL_SUFFIX + "/**";
     private static final long CORS_MAX_AGE_SECONDS = 24 * 60 * 60;
 
     private final EasyExtensionAdminConfigurationProperties properties;
@@ -24,6 +25,9 @@ public class EasyExtensionWebMvcConfigurer implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        if (properties.getAllowedOrigins().isEmpty()) {
+            return; // a mapping without origins would allow all of them
+        }
         registry.addMapping(properties.getPath() + API_PATTERN)
                 .allowedOriginPatterns(properties.getAllowedOrigins().toArray(new String[0]))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")

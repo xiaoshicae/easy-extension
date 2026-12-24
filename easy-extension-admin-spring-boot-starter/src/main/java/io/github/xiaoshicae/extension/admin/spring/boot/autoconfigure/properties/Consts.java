@@ -15,15 +15,19 @@ public class Consts {
      */
     public static final String ADMIN_UI_VERSION = "latest";
 
+    /**
+     * Default admin path, see {@code easy-extension.admin.path}.
+     */
     public static final String DEFAULT_ROOT_PATH = "/easy-extension-admin";
 
     /**
-     * Default admin home path.
+     * @deprecated the same as {@link #DEFAULT_ROOT_PATH}.
      */
-    public static final String ADMIN_HOME_PATH = "/easy-extension-admin";
+    @Deprecated(since = "5.1.0", forRemoval = true)
+    public static final String ADMIN_HOME_PATH = DEFAULT_ROOT_PATH;
 
     /**
-     * Default API URL suffix (relative to the admin home path).
+     * Path of the admin API below the admin path.
      */
     public static final String API_URL_SUFFIX = "/easy-extension-api";
 

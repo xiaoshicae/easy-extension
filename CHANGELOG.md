@@ -5,9 +5,12 @@
 ### Security
 - Admin: HTTP Basic (and any `AdminAuthenticationProvider`) could be bypassed. The check compared the raw request URI with the admin path, so it never applied under a `server.servlet.context-path` or `spring.mvc.servlet.path`, and spellings such as `/easy-extension-admin;x=1/...` got around it; the API returns source code. Authentication now depends on the controller that answers, not on the path. **Upgrade if the admin module is reachable by anyone who should not read the sources**, all versions with `easy-extension.admin.auth` are affected.
 - Admin: as a consequence, only the admin API itself is authenticated. Controllers of the application below `{admin.path}/easy-extension-api/`, which the old path check happened to cover, need their own protection. Providers now run inside Spring MVC, after all servlet filters.
+- Admin: the API, which returns source code, allowed cross-origin requests from every site. `easy-extension.admin.allowed-origins` is now empty by default: the admin adds no CORS mapping of its own (mappings of the application still apply). The admin UI is not affected. Set it if another site has to call the API.
 - Admin: configuring only a username (or only a password) fails the startup. Before, a username without a password accepted the empty password.
 
 ### Fixed
+- Starter: `@Profile` and `@Conditional...` on abilities, businesses and default implementations ignored the configuration of the application (command line arguments, `application.yml`, ...) and only saw system properties and environment variables. **Check such classes when upgrading**: some that were wrongly missing or wrongly active now follow the configuration, and a business that mounts an ability which is now absent fails the startup. The same goes for conditions on `@ExtensionPoint` interfaces and for placeholders in `@ExtensionScan`.
+- Starter: `@ExtensionInject` on a constructor or method parameter whose extension point was not scanned fails the startup, as on a field. Before, Spring injected some implementation, or all of them for a `List`, regardless of the business. This includes optional injection points (`required = false`, `@Nullable`).
 - Admin next to a `MatcherParamResolver` in strict mode: the admin UI and API answered 500 because no business matched. The starter no longer binds the admin paths.
 - Admin no longer answers `/favicon.ico` of the host application.
 - Admin: blank `easy-extension.admin.auth.basic.username` and `password` disable Basic authentication, as documented, instead of failing the startup.
@@ -32,7 +35,7 @@
 - Docs: the quick start begins with a business code and one business; abilities come after it.
 
 ### Deprecated
-- For removal in 6.0 (compiler warnings): `AdminAuthenticationFilter`, `EasyExtensionAdminAutoConfiguration.adminAuthenticationFilterRegistration`, `ExtensionInfoService.onContextRefreshed`, `ClassUtils.resolveClassWithAnn` / `getClass` / `getClassComment`, `Response.Fail`.
+- For removal in 6.0 (compiler warnings): `AdminAuthenticationFilter`, `EasyExtensionAdminAutoConfiguration.adminAuthenticationFilterRegistration`, `ExtensionInfoService.onContextRefreshed`, `ClassUtils.resolveClassWithAnn` / `getClass` / `getClassComment`, `Response.Fail`, `Consts.ADMIN_HOME_PATH` (use `DEFAULT_ROOT_PATH`), `ExtensionPointBeanNameGenerator.genInjectBeanName`.
 
 ## 5.0.0 (2026-10-10)
 

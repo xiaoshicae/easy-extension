@@ -56,6 +56,10 @@ public class EasyExtensionWebAutoConfiguration {
         private static final String ADMIN_CONFIGURATION =
                 "io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.EasyExtensionAdminAutoConfiguration";
 
+        /**
+         * Raw types on purpose: with type arguments Spring rejects a resolver bean declared as
+         * {@code MatcherParamResolver<? super X>}.
+         */
         @Bean
         @SuppressWarnings({"rawtypes", "unchecked"})
         WebMvcConfigurer extensionSessionInterceptorConfigurer(ExtensionContext context, MatcherParamResolver resolver,

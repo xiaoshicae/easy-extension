@@ -257,6 +257,16 @@ ExtensionContext<OrderMatchParam> context = ExtensionContext.<OrderMatchParam>bu
 
 装配时校验,违反则启动失败。
 
+### 给扩展点加切面
+
+注入的扩展点是代理,调用再转给选中的实现,两者都是 Spring Bean。切点写在**扩展点接口**上时,一次调用会触发**两次**:代理一次,实现一次。计数、耗时、日志这类切面会重复,切点应再限定到实现类:
+
+```java
+@Around("execution(* com.example.Pay.*(..)) && @within(io.github.xiaoshicae.extension.core.annotation.Business)")
+```
+
+能力和默认实现同理,换成 `@Ability`、`@DefaultImplementation`。不要只写 `@within(...)`,否则 `match` 方法也会触发切面。
+
 ### 排查"为什么选了这个实现"
 
 ```java
@@ -288,6 +298,7 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 | `easy-extension.admin.enable` | `true` | 管理后台开关(引入 admin 依赖后) |
 | `easy-extension.admin.path` | `/easy-extension-admin` | 管理后台访问路径 |
 | `easy-extension.admin.auth.basic.username` / `password` | 空 | 配置后启用 Basic 认证；两者须同时配置，只配一个会启动失败 |
+| `easy-extension.admin.allowed-origins` | 空 | 允许跨域调用后台 API 的来源;为空时后台不添加跨域规则(应用自己的全局规则仍然有效);后台页面与 API 同源,不需要配置 |
 | `easy-extension.admin.extension-point-order` | 空 | 扩展点在后台的展示顺序 |
 
 ## 管理后台
