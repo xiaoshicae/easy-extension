@@ -85,7 +85,7 @@ easy-extension:
 class ExtensionErrors {
     @ExceptionHandler(ResolutionException.class)
     ResponseEntity<String> handle(ResolutionException e) {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(e.getMessage());
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(e.reason().name());   // 详情写日志:异常信息可能含业务 code,不要返回给调用方
     }
 }
 ```
@@ -231,4 +231,4 @@ Spring 管理的线程池:设置 `easy-extension.async-propagation=true`,`@Async
 5. 打开 `Resolver` 和 web 包的 DEBUG 日志(第 3 节),看每个请求绑定了谁。
 6. 想知道"为什么选了这个实现":`context.current().explain(MyExtension.class)`。
 
-`ResolutionException: no business matched`(`NO_BUSINESS_MATCHED`)——绑定时没有业务匹配。严格模式的预期行为;放行未知业务设 `easy-extension.allow-unknown-business=true`,此时只走默认实现。
+`ResolutionException: no business matched: ...`(`NO_BUSINESS_MATCHED`)——绑定时没有业务匹配。异常信息会区分匹配参数是 `null`(多半是请求没带身份)还是所有 `match` 都返回了 false;已注册的业务 code 在 `Resolver` 的 DEBUG 日志里。严格模式的预期行为;放行未知业务设 `easy-extension.allow-unknown-business=true`,此时只走默认实现。

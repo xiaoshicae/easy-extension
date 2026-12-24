@@ -214,6 +214,7 @@ public final class Assembler {
                 throw new RegistrationException(String.format("business [%s] already registered", code));
             }
             checkAbilityConstraints(code, mounts, abilities);
+            warnShadowedAbilities(definition, entry, abilities);
         }
         return businesses;
     }
@@ -244,6 +245,27 @@ public final class Assembler {
             mounts.add(0, MountInfo.self());
         }
         return Collections.unmodifiableList(mounts);
+    }
+
+    /**
+     * A business that does not list {@code Self} comes first, so a mounted ability never answers for an extension point
+     * the business implements too. Easily overlooked, hence the warning; listing {@code Self} states the order and ends it.
+     */
+    private static <T> void warnShadowedAbilities(BusinessDefinition<T> definition, Registry.BusinessEntry<T> business,
+                                                  Map<String, Registry.AbilityEntry<T>> abilities) {
+        if (definition.mounts().stream().anyMatch(MountInfo::isSelf)) {
+            return;
+        }
+        for (MountInfo mount : definition.mounts()) {
+            List<String> shared = abilities.get(mount.abilityCode()).points().stream()
+                    .filter(business.points()::contains).map(Class::getName).toList();
+            if (!shared.isEmpty()) {
+                logger.warn("[Easy Extension] business [{}] implements {} itself and comes before ability [{}], which is therefore "
+                                + "never the first choice there. To let the ability win, list Self after it: abilities = "
+                                + "{TheAbility.class, Self.class}; if the order is intended, list Self first to end this warning",
+                        business.code(), shared, mount.abilityCode());
+            }
+        }
     }
 
     private static <T> void checkAbilityConstraints(String businessCode, List<MountInfo> mounts, Map<String, Registry.AbilityEntry<T>> abilities) {

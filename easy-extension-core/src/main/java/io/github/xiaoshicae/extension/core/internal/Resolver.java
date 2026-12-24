@@ -85,12 +85,20 @@ final class Resolver<T> {
             throw new ResolutionException(Reason.MULTIPLE_BUSINESSES_MATCHED,
                     String.format("multiple business found, matched business codes: [%s]", String.join(", ", codes)));
         }
-        return selected != null ? selected : noBusiness();
+        return selected != null ? selected : noBusiness(param);
     }
 
-    private Registry.BusinessEntry<T> noBusiness() {
+    /**
+     * The message may reach a remote caller: it names neither the param nor the registered codes, which go to the log.
+     */
+    private Registry.BusinessEntry<T> noBusiness(T param) {
         if (registry.strict()) {
-            throw new ResolutionException(Reason.NO_BUSINESS_MATCHED, "no business matched");
+            logger.debug("[Easy Extension] no business matched, registered business codes: {}", registry.businesses().keySet());
+            throw new ResolutionException(Reason.NO_BUSINESS_MATCHED, String.format(
+                    "no business matched: %s, %d business(es) registered; check what the param is built from and the match method "
+                            + "of the business, or answer such calls with the default implementations: "
+                            + "easy-extension.allow-unknown-business=true (without Spring: builder.strict(false))",
+                    param == null ? "the matcher param is null" : "every match returned false", registry.businesses().size()));
         }
         return null;
     }

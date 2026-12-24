@@ -9,6 +9,9 @@ import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.service.Ex
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.MetadataJsonReader;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.SourceCodeReader;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -20,6 +23,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -46,6 +50,7 @@ import java.util.Map;
 @ConditionalOnProperty(value = "easy-extension.admin.enable", matchIfMissing = true)
 @EnableConfigurationProperties(EasyExtensionAdminConfigurationProperties.class)
 public class EasyExtensionAdminAutoConfiguration {
+    private static final Logger logger = LoggerFactory.getLogger(EasyExtensionAdminAutoConfiguration.class);
 
     @Bean
     @ConditionalOnMissingBean
@@ -126,6 +131,25 @@ public class EasyExtensionAdminAutoConfiguration {
     @Bean
     public MappedInterceptor easyExtensionAdminAuthenticationInterceptor(List<AdminAuthenticationProvider> providers) {
         return new MappedInterceptor(new String[]{"/**"}, new AdminAuthenticationInterceptor(providers));
+    }
+
+    /**
+     * Says once at startup that the admin API, which returns source code, is open. Not lazy, whatever
+     * {@code spring.main.lazy-initialization} says: the callback only runs for singletons instantiated at startup.
+     */
+    @Bean
+    @Lazy(false)
+    @ConditionalOnBean(EasyExtensionAdminAPI.class)
+    SmartInitializingSingleton easyExtensionAdminOpenAccessWarning(List<AdminAuthenticationProvider> providers,
+                                                                   EasyExtensionAdminHome adminHome) {
+        return () -> {
+            if (providers.isEmpty()) {
+                logger.warn("[Easy Extension] the admin at [{}] has no authentication of its own and shows source code. Set "
+                        + "easy-extension.admin.auth.basic.username and password, declare an AdminAuthenticationProvider bean, or turn "
+                        + "it off with easy-extension.admin.enable=false; ignore this if the path is protected elsewhere, "
+                        + "e.g. by Spring Security", adminHome.getRootPath());
+            }
+        };
     }
 
     /**

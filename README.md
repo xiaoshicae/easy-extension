@@ -79,73 +79,88 @@ public class DefaultFreight implements FreightCalcExtension {
 }
 ```
 
-### 3. 定义能力(可复用的实现)
+### 3. 定义业务
 
 ```java
-@Ability(code = "ability.free-shipping")
-public class FreeShippingAbility implements Matcher<OrderMatchParam>, FreightCalcExtension {
-    public boolean match(OrderMatchParam param) {          // 这个请求是否启用该能力
-        return param.getAbilityCodes().contains("free-shipping");
-    }
-    public BigDecimal calcFreight(OrderContext ctx) { return BigDecimal.ZERO; }
-}
-```
-
-### 4. 定义业务(挂载能力 + 自己的实现)
-
-```java
-@Business(code = "biz.retail", abilities = {FreeShippingAbility.class, Self.class})
-public class RetailBusiness implements Matcher<OrderMatchParam>, FreightCalcExtension {
-    public boolean match(OrderMatchParam param) {          // 这个请求是否属于该业务
-        return "retail".equals(param.getBizCode());
-    }
+@Business(code = "biz.retail")
+public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
+    public boolean match(String bizCode) { return "biz.retail".equals(bizCode); }   // 这个请求是否属于该业务
     public BigDecimal calcFreight(OrderContext ctx) { return new BigDecimal("8.00"); }
 }
 ```
 
-`abilities` 的**顺序就是优先级**,越靠前越优先;`Self.class` 代表业务自己,不写时业务自己排最前。上例包邮能力排在 `Self` 之前,所以会覆盖零售自己的运费。
+每个业务用 `match` 认领自己的请求,新增业务只加一个类。
 
-### 5. 告诉框架"这个请求是谁"
-
-业务是**按请求**选出来的,所以要有一个入口告诉框架"当前请求是谁"。Spring MVC 的请求由 starter 代劳:声明一个 `MatcherParamResolver` Bean,starter 会在每个请求开始时(`preHandle`)用它构造匹配参数、选出业务,并**绑定到处理线程**;请求结束时(`afterCompletion`)解绑。之后注入的扩展点读到的就是本请求的业务:
+### 4. 告诉框架"这个请求是谁"
 
 ```java
 @Bean
-MatcherParamResolver<OrderMatchParam> resolver() {
-    return request -> OrderMatchParam.from(request);   // 例如从请求头/参数构造
+MatcherParamResolver<String> resolver() {
+    return request -> request.getHeader("X-Biz-Code");   // 返回值就是传给 match 的参数
 }
 ```
 
-resolver 返回业务和能力 `match` 用的那个类型。**身份只是一个业务码时更简单**:不用自己的参数类型,`T` 直接是业务码,每个业务用一行 `match` 认领自己的码:
+声明这个 Bean 后,starter 会在每个 Spring MVC 请求开始时选出业务,并**绑定到处理线程**,请求结束时解绑。
 
-```java
-@Bean MatcherParamResolver<String> resolver() { return request -> request.getHeader("X-Biz-Code"); }
-
-@Business(code = "biz.retail")
-public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
-    public boolean match(String code) { return "biz.retail".equals(code); }   // 新增业务只改它自己
-    ...
-}
-```
-
-**不是每个接口都要走扩展点?** 用 `easy-extension.session-include-path-patterns`(只绑定这些)和 `session-exclude-path-patterns`(这些不绑定)圈定范围。范围外的接口不调用 resolver,也不要求带身份;范围内的接口,没匹配到业务默认会报错,所以不用扩展点的接口(健康检查、普通查询)请排除。启动日志会写明生效的范围(`HTTP binding is on: ...`)。
-
-非 Spring MVC 的入口(RPC、消息、定时任务、线程池)不会自动绑定,自己一行搞定,见[绑定的各种入口](#绑定的各种入口)。
-
-### 6. 注入使用
+### 5. 注入使用
 
 ```java
 @RestController
 public class OrderController {
     @ExtensionInject private FreightCalcExtension freight;          // 当前业务的实现
-    @ExtensionInject private List<NotifyExtension> notifiers;       // 所有生效的实现,按优先级,最后是默认实现
 
     @PostMapping("/checkout")
-    public BigDecimal checkout() { return freight.calcFreight(ctx); }
+    public BigDecimal checkout(@RequestBody OrderContext ctx) { return freight.calcFreight(ctx); }
 }
 ```
 
-`@ExtensionInject` 可以放在字段、构造器参数、方法参数上。
+请求头 `X-Biz-Code: biz.retail` 得到 `8.00`。不带请求头或业务码未知时**默认报错**;想改为走默认实现(得到 `10.00`),设置 `easy-extension.allow-unknown-business=true`。
+
+`@ExtensionInject` 可以放在字段、构造器参数、方法参数上。注入 `List<X>` 得到所有生效的实现,按优先级排列,**最后一个总是默认实现**。
+
+到这里已经能用了,下面的内容按需再看。
+
+**不是每个接口都要走扩展点?** 用 `easy-extension.session-include-path-patterns`(只绑定这些)和 `session-exclude-path-patterns`(这些不绑定)圈定范围。范围外的接口不调用 resolver,也不要求带身份;范围内的接口,没匹配到业务默认会报错,所以不用扩展点的接口(健康检查、普通查询)请排除。启动日志会写明生效的范围(`HTTP binding is on: ...`)。
+
+非 Spring MVC 的入口(RPC、消息、定时任务、线程池)不会自动绑定,自己一行搞定,见[绑定的各种入口](#绑定的各种入口)。
+
+## 用能力复用实现
+
+多个业务都要"包邮"时,把它写成**能力**,由业务挂载。能力也有自己的 `match`,决定它对这个请求是否生效;只有业务码往往不够判断,这时换成自己的参数类型:
+
+```java
+public record OrderMatchParam(String bizCode, Set<String> abilityCodes) {}
+
+@Ability(code = "ability.free-shipping")
+public class FreeShippingAbility implements Matcher<OrderMatchParam>, FreightCalcExtension {
+    public boolean match(OrderMatchParam param) {          // 这个请求是否启用该能力
+        return param.abilityCodes().contains("free-shipping");
+    }
+    public BigDecimal calcFreight(OrderContext ctx) { return BigDecimal.ZERO; }
+}
+
+@Business(code = "biz.retail", abilities = {FreeShippingAbility.class, Self.class})
+public class RetailBusiness implements Matcher<OrderMatchParam>, FreightCalcExtension {
+    public boolean match(OrderMatchParam param) { return "biz.retail".equals(param.bizCode()); }
+    public BigDecimal calcFreight(OrderContext ctx) { return new BigDecimal("8.00"); }
+}
+```
+
+所有业务和能力的 `match` 用**同一个参数类型**,resolver 也改为返回它:
+
+```java
+@Bean
+MatcherParamResolver<OrderMatchParam> resolver() {
+    return request -> {
+        String[] abilities = request.getParameterValues("ability");
+        return new OrderMatchParam(request.getHeader("X-Biz-Code"), abilities == null ? Set.of() : Set.copyOf(List.of(abilities)));
+    };
+}
+```
+
+`abilities` 的**顺序就是优先级**,越靠前越优先;`Self.class` 代表业务自己。上例包邮能力排在 `Self` 之前,所以会覆盖零售自己的运费。
+
+> **注意**:不写 `Self.class` 时,业务自己排最前。业务和能力实现了同一个扩展点,能力在这个扩展点上就不会被选中。这种情况启动时会打印 `WARN`;如果这正是想要的顺序,显式写成 `{Self.class, FreeShippingAbility.class}` 即可消除。
 
 ## 核心概念
 
@@ -197,7 +212,7 @@ public class OrderController {
 ```java
 @KafkaListener(topics = "orders")
 public void onOrder(OrderMessage msg) {
-    context.runWith(new OrderMatchParam(msg.getBizCode()), () -> orderService.handle(msg));
+    context.runWith(new OrderMatchParam(msg.getBizCode(), Set.of()), () -> orderService.handle(msg));
 }
 ```
 
@@ -215,6 +230,8 @@ context.runWith(orderParam, () -> {                         // 绑定到当前�
             e -> e.calc(ctx), BigDecimal.ZERO, BigDecimal::add);                            // 聚合
 });
 ```
+
+`invokeAll`、`invokeReduce` 和 `List<X>` 一样**包含默认实现**。上面的求和里,`PromotionCalcExtension` 的默认实现应返回 `BigDecimal.ZERO`,否则会多算一笔。
 
 不想依赖线程绑定时,`context.resolve(param)` 返回**不可变快照** `Resolution`,线程安全,可显式传递(跨线程、响应式场景);要在另一个线程里使用,`context.runWith(resolution, ...)`。同一请求需要多个身份时,持有多个 `Resolution`。
 
@@ -289,7 +306,7 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 
 ![管理后台](/doc/admin-extension.png)
 
-> **安全提示**:管理后台会展示扩展点、能力、业务的**源码**。它默认启用,**不配置认证时不做任何校验**。生产环境请配置 `easy-extension.admin.auth.basic`(或注册自己的 `AdminAuthenticationProvider` 接入 Spring Security),或设置 `easy-extension.admin.enable=false` 关闭。
+> **安全提示**:管理后台会展示扩展点、能力、业务的**源码**。它默认启用,**不配置认证时不做任何校验**(启动时会打印 `WARN`)。生产环境请配置 `easy-extension.admin.auth.basic`(或注册自己的 `AdminAuthenticationProvider` 接入 Spring Security),或设置 `easy-extension.admin.enable=false` 关闭。
 
 ## IDE 插件
 
