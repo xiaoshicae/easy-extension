@@ -43,6 +43,8 @@ public class ExtensionScannerConfigurer implements BeanDefinitionRegistryPostPro
     @Override
     public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) {
         ExtensionComponentScanner scanner = new ExtensionComponentScanner(registry);
+        // otherwise @Profile and @Conditional... on scanned classes see system properties only, not the application's configuration
+        scanner.setEnvironment(applicationContext.getEnvironment());
         scanner.setResourceLoader(applicationContext);
         scanner.scan(StringUtils.tokenizeToStringArray(scanPackages, ConfigurableApplicationContext.CONFIG_LOCATION_DELIMITERS));
     }

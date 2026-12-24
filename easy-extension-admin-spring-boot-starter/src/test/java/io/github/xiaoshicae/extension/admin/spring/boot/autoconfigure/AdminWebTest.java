@@ -204,4 +204,22 @@ public class AdminWebTest {
         assertEquals(0, openAccessWarnings(BASIC_AUTH));
         assertEquals(0, openAccessWarnings("--easy-extension.admin.enable=false"));
     }
+
+    private static String allowedOrigin(HttpResponse<String> response) {
+        return response.headers().firstValue("Access-Control-Allow-Origin").orElse(null);
+    }
+
+    @Test
+    public void testOtherSitesCannotReadTheApiUnlessAllowed() throws Exception {
+        try (Running app = start()) {
+            assertNull(allowedOrigin(app.get(BUSINESSES, "Origin", "https://other.example")));
+        }
+        try (Running app = start("--easy-extension.admin.allowed-origins=")) {
+            assertNull(allowedOrigin(app.get(BUSINESSES, "Origin", "https://other.example")));
+        }
+        try (Running app = start("--easy-extension.admin.allowed-origins=https://ops.example")) {
+            assertEquals("https://ops.example", allowedOrigin(app.get(BUSINESSES, "Origin", "https://ops.example")));
+            assertEquals(403, app.status(BUSINESSES, "Origin", "https://other.example"));
+        }
+    }
 }

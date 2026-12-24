@@ -24,6 +24,9 @@ public class EasyExtensionWebMvcConfigurer implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        if (properties.getAllowedOrigins().isEmpty()) {
+            return; // a mapping without origins would allow all of them
+        }
         registry.addMapping(properties.getPath() + API_PATTERN)
                 .allowedOriginPatterns(properties.getAllowedOrigins().toArray(new String[0]))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")

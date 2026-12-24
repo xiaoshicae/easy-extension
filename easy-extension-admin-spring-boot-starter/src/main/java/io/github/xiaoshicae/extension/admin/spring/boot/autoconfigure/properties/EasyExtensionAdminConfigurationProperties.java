@@ -29,10 +29,10 @@ public class EasyExtensionAdminConfigurationProperties {
     private String docUrl = "";
 
     /**
-     * 允许跨域的源 (CORS allowed origins). 默认为 ["*"]，生产环境建议配置具体域名
-     * allowed origins for CORS. defaults to ["*"], recommend specifying concrete domains in production
+     * 允许跨域访问管理后台 API 的源。默认为空，即不允许跨域；后台页面与 API 同源，不需要配置。
+     * Origins allowed to call the admin API from another site (CORS). Empty by default: none; the admin UI itself needs none.
      */
-    private List<String> allowedOrigins = List.of("*");
+    private List<String> allowedOrigins = List.of();
 
     /**
      * 扩展点在管理后台的展示顺序，使用类的简单名称（SimpleName）。
@@ -94,7 +94,7 @@ public class EasyExtensionAdminConfigurationProperties {
     }
 
     public void setAllowedOrigins(List<String> allowedOrigins) {
-        this.allowedOrigins = allowedOrigins;
+        this.allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
     }
 
     public List<String> getExtensionPointOrder() {
