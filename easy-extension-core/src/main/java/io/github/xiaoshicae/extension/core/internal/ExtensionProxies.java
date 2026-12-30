@@ -21,6 +21,13 @@ import java.util.function.Consumer;
  * They are bound to the context they are created from, so a wrapping context gets proxies bound to the wrapper.
  */
 public final class ExtensionProxies {
+    /**
+     * The nested call that explains a stack overflow on its way up: there is room to build the message again, and calls of
+     * different extension points rarely nest this deep.
+     */
+    private static final int EXPLAINING_CALL = 5;
+    /** How many calls through a proxy, of any extension point, are running inside each other on this thread. */
+    private static final ThreadLocal<int[]> NESTED_CALLS = ThreadLocal.withInitial(() -> new int[1]);
 
     private ExtensionProxies() {
     }
@@ -52,6 +59,30 @@ public final class ExtensionProxies {
     }
 
     /**
+     * Whether calls through a proxy are part of what repeats. The stack trace holds the innermost calls: only methods of the
+     * application if one of them calls itself, however many extension points were called on the way there.
+     */
+    private static boolean repeatsProxyCalls(StackOverflowError overflow) {
+        int calls = 0;
+        for (StackTraceElement frame : overflow.getStackTrace()) {
+            if (frame.getClassName().equals(FirstHandler.class.getName()) && ++calls == 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The same error with an explanation; the calls that repeat are in the stack trace of its cause. */
+    private static StackOverflowError explained(StackOverflowError overflow, Method method, Class<?> point, Object target) {
+        StackOverflowError explained = new StackOverflowError(String.format(
+                "nested calls of extension points, among them %s() of [%s] answered by [%s]: an implementation that calls the extension "
+                        + "point it implements, directly or through others, gets itself back. To build on another implementation, inject "
+                        + "that one by its class, or by bean name if it is a lambda", method.getName(), point.getName(), target.getClass().getName()));
+        explained.initCause(overflow);
+        return explained;
+    }
+
+    /**
      * Forwards each call to the first implementation of the current binding and rethrows what that implementation threw.
      * {@code toString/hashCode/equals} never need a binding.
      */
@@ -75,10 +106,17 @@ public final class ExtensionProxies {
                 };
             }
             Object target = context.first(point);
+            int[] nested = NESTED_CALLS.get();
+            nested[0]++;
             try {
                 return callable(method).invoke(target, args);
             } catch (InvocationTargetException e) {
+                if (e.getCause() instanceof StackOverflowError overflow && nested[0] == EXPLAINING_CALL && repeatsProxyCalls(overflow)) {
+                    throw explained(overflow, method, point, target);
+                }
                 throw e.getCause();
+            } finally {
+                nested[0]--;
             }
         }
     }

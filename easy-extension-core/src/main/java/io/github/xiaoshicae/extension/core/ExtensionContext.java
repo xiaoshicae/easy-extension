@@ -181,7 +181,8 @@ public interface ExtensionContext<T> {
 
     /**
      * A proxy of the extension point that, on every call, forwards to {@code current().first(point)}.
-     * Exceptions of the implementation are rethrown as they are.
+     * Exceptions of the implementation are rethrown as they are. A stack overflow in calls of proxies that lead to each
+     * other gets a message that explains it, with the original error as its cause.
      */
     default <E> E proxy(Class<E> point) {
         return ExtensionProxies.proxy(this, point);

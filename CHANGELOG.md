@@ -9,6 +9,7 @@
 - Admin: `easy-extension.admin.path=/` fails the startup. Neither the UI nor the API worked there, and the admin took over `/` of the application.
 - Starter: a `WARN` at startup if the `MatcherParamResolver` bean returns a type that one of the businesses can never match on (`MatcherParamResolver<Long>` next to `Matcher<String>`). No request can be bound then: each fails with a `ClassCastException`, which does not name the cause.
 - Starter: the packages are scanned before the `BeanDefinitionRegistryPostProcessor`s that have no order, no longer among them (`ExtensionScannerConfigurer` is `Ordered`). This only matters to a processor that registers a bean under the name of a scanned class to replace it: use a `@Bean` method for that.
+- Core: if an implementation calls the extension point it implements through the injected `X`, the resulting `StackOverflowError` has a message that says so and how to build on another implementation. The original error is its cause.
 
 ### Fixed
 - Starter: static resources, unknown addresses (404) and view controllers that only forward or redirect answered 500 in strict mode if no business matched. No controller of the application runs for them, so they are now answered without a binding. If a business matches, the request is bound as before; an exception of the `MatcherParamResolver` and several matching businesses are still errors. Interceptors of the application that run for such requests cannot rely on a binding: an extension point they call without one fails with `NO_BINDING`.

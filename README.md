@@ -189,6 +189,20 @@ MatcherParamResolver<OrderMatchParam> resolver() {
 
 有返回值又没有默认实现时,**启动就会报错**,不会静默返回 `null`。
 
+**在默认实现的基础上修改**:业务或能力不要注入自己实现的扩展点,那样拿到的就是自己,会无限递归。按类注入默认实现:
+
+```java
+@Business(code = "biz.retail")
+public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
+    @Autowired private DefaultFreight base;
+
+    public boolean match(String bizCode) { return "biz.retail".equals(bizCode); }
+    public BigDecimal calcFreight(OrderContext ctx) { return base.calcFreight(ctx).add(BigDecimal.ONE); }
+}
+```
+
+默认实现是 lambda 时没有自己的类,按 `@Bean` 方法名注入:`@Autowired @Qualifier("f") private FreightCalcExtension base;`。
+
 ### 严格模式
 
 默认情况下,**没有匹配任何业务的请求会报错**(`NO_BUSINESS_MATCHED`);静态资源、404 和只做跳转的请求不需要业务,不受影响。设置 `easy-extension.allow-unknown-business=true` 后,无匹配时所有扩展点走默认实现。
