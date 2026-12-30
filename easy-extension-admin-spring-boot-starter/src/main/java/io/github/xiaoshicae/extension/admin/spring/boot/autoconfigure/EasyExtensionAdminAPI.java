@@ -21,7 +21,8 @@ import java.util.List;
  * REST API controller for the easy-extension admin UI.
  */
 @RestController
-@RequestMapping("${easy-extension.admin.path:" + Consts.DEFAULT_ROOT_PATH + "}" + Consts.API_URL_SUFFIX)
+// the configured path without trailing slashes, like EasyExtensionAdminConfigurationProperties.getPath()
+@RequestMapping("#{'${easy-extension.admin.path:" + Consts.DEFAULT_ROOT_PATH + "}'.replaceAll('(?<=.)/+$', '')}" + Consts.API_URL_SUFFIX)
 public class EasyExtensionAdminAPI {
     private final ExtensionInfoService extensionInfoService;
 

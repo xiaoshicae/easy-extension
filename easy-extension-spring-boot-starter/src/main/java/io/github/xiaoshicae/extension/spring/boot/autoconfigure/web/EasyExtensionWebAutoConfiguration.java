@@ -93,7 +93,8 @@ public class EasyExtensionWebAutoConfiguration {
                 return List.of();
             }
             String path = environment.getProperty("easy-extension.admin.path", "/easy-extension-admin");
-            String root = path.startsWith("/") ? path : "/" + path; // as Spring MVC does for the mappings
+            // as the admin module does: a leading slash, no trailing ones
+            String root = (path.startsWith("/") ? path : "/" + path).replaceAll("(?<=.)/+$", "");
             // not root/**: the application may serve its own endpoints below the same path
             return List.of(root, root + "/", root + "/easy-extension-admin-ui/**", root + "/easy-extension-api/**");
         }

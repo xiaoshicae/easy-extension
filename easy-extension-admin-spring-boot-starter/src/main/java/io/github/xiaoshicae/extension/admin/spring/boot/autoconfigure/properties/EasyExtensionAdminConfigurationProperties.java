@@ -66,7 +66,8 @@ public class EasyExtensionAdminConfigurationProperties {
         if (path == null || path.isBlank()) {
             throw new IllegalArgumentException("Admin path must not be null or blank");
         }
-        this.path = path;
+        // "ops", "/ops" and "/ops/" are the same path; EasyExtensionAdminAPI does this for its mapping, too
+        this.path = (path.startsWith("/") ? path : "/" + path).replaceAll("(?<=.)/+$", "");
     }
 
     public String getDocUrl() {

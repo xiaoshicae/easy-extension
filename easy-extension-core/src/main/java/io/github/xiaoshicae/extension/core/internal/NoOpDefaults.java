@@ -1,5 +1,6 @@
 package io.github.xiaoshicae.extension.core.internal;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -32,10 +33,24 @@ final class NoOpDefaults {
                 };
             }
             if (method.isDefault()) {
-                return InvocationHandler.invokeDefault(proxy, method, args);
+                return invokeDefault(proxy, method, args);
             }
             return null;
         };
         return Proxy.newProxyInstance(point.getClassLoader(), new Class<?>[]{point}, handler);
+    }
+
+    /**
+     * {@link InvocationHandler#invokeDefault} refuses methods inherited from a package-private interface, even when they
+     * were made accessible: those are called through a method handle.
+     */
+    private static Object invokeDefault(Object proxy, Method method, Object[] args) throws Throwable {
+        Class<?> declaring = method.getDeclaringClass();
+        if (Modifier.isPublic(declaring.getModifiers())) {
+            return InvocationHandler.invokeDefault(proxy, method, args);
+        }
+        return MethodHandles.privateLookupIn(declaring, MethodHandles.lookup())
+                .unreflectSpecial(method, declaring).asFixedArity().bindTo(proxy)
+                .invokeWithArguments(args == null ? new Object[0] : args);
     }
 }

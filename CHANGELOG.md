@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Starter: a CORS preflight request answered 500 in strict mode when the business is identified by a request header, so browsers blocked the actual request. A preflight only announces the headers, it carries no values. `ExtensionSessionInterceptor` no longer binds preflight requests, also not in non-strict mode; the actual request is bound as before. Interceptors of the application that run for a preflight cannot rely on a binding.
+- Core: methods an extension point inherits from a package-private interface failed with an `UndeclaredThrowableException` (`IllegalAccessException`) when called through the proxy, or through the automatic no-op default.
+- Admin: `easy-extension.admin.path` with a trailing slash (`/ops/`) broke the UI and the API; without a leading slash (`ops`), `/ops/` redirected to a wrong address. `EasyExtensionAdminConfigurationProperties.getPath()` now returns the path with a leading and without a trailing slash.
+- Admin: the scheme of the `Authorization` header is matched case-insensitively (`basic ...`) by the built-in Basic authentication.
+
 ## 5.1.0 (2026-12-24)
 
 ### Security

@@ -43,7 +43,7 @@
 3. **`afterCompletion`**:关闭绑定。如果处理方法返回了异步结果(`DeferredResult`、`Callable`),在 `afterConcurrentHandlingStarted` 就关闭;异步分发回来时会再次经过 `preHandle`,在新的线程上重新绑定。
 4. 一个兜底过滤器(`enable-session-auto-cleanup`,默认开启)在请求结束时清掉线程上残留的绑定,防止线程池复用时泄漏。
 
-**不在覆盖范围内**:Servlet 过滤器(包括 Spring Security 的过滤器链)、你自己开的线程、容器的错误页分发。在这些地方用扩展点,请自己 `runWith`。
+**不在覆盖范围内**:Servlet 过滤器(包括 Spring Security 的过滤器链)、你自己开的线程、容器的错误页分发、CORS 预检请求(`OPTIONS`,它只声明请求头的名字,不带业务身份)。在这些地方用扩展点,请自己 `runWith`。
 
 **你可以在日志里看到它**:
 

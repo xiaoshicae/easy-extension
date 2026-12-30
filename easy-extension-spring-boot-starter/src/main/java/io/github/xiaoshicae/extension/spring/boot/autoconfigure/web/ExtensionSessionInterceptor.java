@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import java.util.ArrayDeque;
@@ -26,6 +27,7 @@ import java.util.Deque;
  *   the binding is closed, because it belongs to the thread that opened it. The async dispatch goes through
  *   {@code preHandle} again, on its own thread.</li>
  * </ol>
+ * CORS preflight requests and the error dispatch of the container are never bound.
  * Code outside Spring MVC (servlet filters, other threads, message listeners) is not covered: bind there with
  * {@link ExtensionContext#runWith(Object, Runnable)}. To register this interceptor yourself instead of declaring a
  * {@link MatcherParamResolver} bean:
@@ -50,7 +52,7 @@ public class ExtensionSessionInterceptor<T> implements AsyncHandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if (isErrorDispatch(request)) {
+        if (isNeverBound(request)) {
             return true;
         }
         Binding binding = context.bind(resolver.resolve(request));
@@ -64,14 +66,14 @@ public class ExtensionSessionInterceptor<T> implements AsyncHandlerInterceptor {
 
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
-        if (!isErrorDispatch(request)) {
+        if (!isNeverBound(request)) {
             closeLatest(request);
         }
     }
 
     @Override
     public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if (!isErrorDispatch(request)) {
+        if (!isNeverBound(request)) {
             closeLatest(request);
         }
     }
@@ -83,9 +85,12 @@ public class ExtensionSessionInterceptor<T> implements AsyncHandlerInterceptor {
         return trace == null ? null : trace.matchedBusinessCode();
     }
 
-    // the container's error page is rendered after the request failed (possibly because no business matched): never bind it
-    private static boolean isErrorDispatch(HttpServletRequest request) {
-        return request.getDispatcherType() == DispatcherType.ERROR;
+    /**
+     * The container's error page is rendered after the request failed, possibly because no business matched. A CORS
+     * preflight only announces the headers of the actual request, so the one that identifies the business has no value yet.
+     */
+    private static boolean isNeverBound(HttpServletRequest request) {
+        return request.getDispatcherType() == DispatcherType.ERROR || CorsUtils.isPreFlightRequest(request);
     }
 
     @SuppressWarnings("unchecked")
