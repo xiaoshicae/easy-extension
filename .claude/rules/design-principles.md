@@ -56,7 +56,7 @@
 
 - **启动时**:缺默认实现、code 重复、挂了未注册的能力、`requires`/`excludes` 矛盾、类型层次里有未注册的扩展点,一律 `RegistrationException`。
 - **注入时**:没扫描到的扩展点报错,不随便给一个实现;`MatcherParamResolver` 只能有一个。
-- **请求时**:多个业务匹配在任何模式下都报错;一个都没有,在严格模式(默认)下报错;没有绑定报 `NO_BINDING`。
+- **请求时**:多个业务匹配在任何模式下都报错;一个都没有,在严格模式(默认)下报错,静态资源、404 和只做跳转的请求除外;没有绑定报 `NO_BINDING`。
 - 报错信息要写清怎么改。
 
 反例是 3.x:从父类或子接口继承来的实现会静默回落到默认实现,出了错也看不出来(`doc/design-4.0.md` 第 1 节)。
@@ -96,6 +96,7 @@
 | `@ExtensionInject List<X>` 末尾总有默认实现,不会为空 | `Resolution.all` 的 Javadoc |
 | 没写 `Self` 只告警,不让启动失败 | 原则 3;`ResolutionTest`、`ShadowedAbilityWarningTest` |
 | 绑定范围内没匹配到业务,在入口就失败;返回什么状态码由应用的 `@ExceptionHandler` 决定 | `doc/binding.md`;`MinimalSetupTest`、`BindingTransparencyTest` |
+| 上一条的例外:静态资源、404 和只做 `forward:` / `redirect:` 的视图控制器,没匹配到业务时照常返回,不绑定 | 它们不执行应用的代码,原来连首页都是 500。严格模式不是访问控制。维护者 2026-12-30 确认;`StaticContentTest`、`WebTest` |
 
 ## 待实施:管理后台默认关闭(代码未改)
 

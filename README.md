@@ -191,7 +191,7 @@ MatcherParamResolver<OrderMatchParam> resolver() {
 
 ### 严格模式
 
-默认情况下,**没有匹配任何业务的请求会报错**(`NO_BUSINESS_MATCHED`)。设置 `easy-extension.allow-unknown-business=true` 后,无匹配时所有扩展点走默认实现。
+默认情况下,**没有匹配任何业务的请求会报错**(`NO_BUSINESS_MATCHED`);静态资源、404 和只做跳转的请求不需要业务,不受影响。设置 `easy-extension.allow-unknown-business=true` 后,无匹配时所有扩展点走默认实现。
 
 **多个业务同时匹配,任何模式下都报错**(`MULTIPLE_BUSINESSES_MATCHED`):每个业务的 `match` 只认领属于自己的请求,重叠说明 `match` 写得有问题,框架不会替你挑一个。
 

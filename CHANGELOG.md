@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+**Before upgrading:**
+- In strict mode, static resources are served even if no business matches. Strict mode is no access control: files that not everybody may read need protection of their own, even if a request without a business could not reach them until now.
+
 ### Fixed
+- Starter: static resources, unknown addresses (404) and view controllers that only forward or redirect answered 500 in strict mode if no business matched. No controller of the application runs for them, so they are now answered without a binding. If a business matches, the request is bound as before; an exception of the `MatcherParamResolver` and several matching businesses are still errors. Interceptors of the application that run for such requests cannot rely on a binding: an extension point they call without one fails with `NO_BINDING`.
 - Starter: a CORS preflight request answered 500 in strict mode when the business is identified by a request header, so browsers blocked the actual request. A preflight only announces the headers, it carries no values. `ExtensionSessionInterceptor` no longer binds preflight requests, also not in non-strict mode; the actual request is bound as before. Interceptors of the application that run for a preflight cannot rely on a binding.
 - Core: methods an extension point inherits from a package-private interface failed with an `UndeclaredThrowableException` (`IllegalAccessException`) when called through the proxy, or through the automatic no-op default.
 - Admin: `easy-extension.admin.path` with a trailing slash (`/ops/`) broke the UI and the API; without a leading slash (`ops`), `/ops/` redirected to a wrong address. `EasyExtensionAdminConfigurationProperties.getPath()` now returns the path with a leading and without a trailing slash.
