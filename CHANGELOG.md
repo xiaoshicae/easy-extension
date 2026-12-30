@@ -6,6 +6,7 @@
 - In strict mode, static resources are served even if no business matches. Strict mode is no access control: files that not everybody may read need protection of their own, even if a request without a business could not reach them until now.
 
 ### Changed
+- Starter: a `WARN` at startup if the `MatcherParamResolver` bean returns a type that one of the businesses can never match on (`MatcherParamResolver<Long>` next to `Matcher<String>`). No request can be bound then: each fails with a `ClassCastException`, which does not name the cause.
 - Starter: the packages are scanned before the `BeanDefinitionRegistryPostProcessor`s that have no order, no longer among them (`ExtensionScannerConfigurer` is `Ordered`). This only matters to a processor that registers a bean under the name of a scanned class to replace it: use a `@Bean` method for that.
 
 ### Fixed

@@ -97,6 +97,7 @@
 | 没写 `Self` 只告警,不让启动失败 | 原则 3;`ResolutionTest`、`ShadowedAbilityWarningTest` |
 | 绑定范围内没匹配到业务,在入口就失败;返回什么状态码由应用的 `@ExceptionHandler` 决定 | `doc/binding.md`;`MinimalSetupTest`、`BindingTransparencyTest` |
 | 上一条的例外:静态资源、404 和只做 `forward:` / `redirect:` 的视图控制器,没匹配到业务时照常返回,不绑定 | 它们不执行应用的代码,原来连首页都是 500。严格模式不是访问控制。维护者 2026-12-30 确认;`StaticContentTest`、`WebTest` |
+| `MatcherParamResolver` 的返回类型和业务的 `Matcher<T>` 对不上,只告警,不让启动失败 | 应用可能还有别的入口能正常工作;原型做成启动失败时,有两类正常应用起不来(`MatcherParamResolverTypeTest`) |
 
 ## 待实施:管理后台默认关闭(代码未改)
 

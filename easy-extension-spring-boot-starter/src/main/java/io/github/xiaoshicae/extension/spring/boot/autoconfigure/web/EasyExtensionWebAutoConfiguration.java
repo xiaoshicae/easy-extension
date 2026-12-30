@@ -7,6 +7,7 @@ import jakarta.servlet.DispatcherType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -16,6 +17,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
@@ -82,6 +84,16 @@ public class EasyExtensionWebAutoConfiguration {
                             excluded);
                 }
             };
+        }
+
+        /**
+         * Not lazy, whatever {@code spring.main.lazy-initialization} says: the callback only runs for singletons
+         * instantiated at startup.
+         */
+        @Bean
+        @Lazy(false)
+        MatcherParamResolverCheck extensionMatcherParamResolverCheck(ConfigurableListableBeanFactory beanFactory) {
+            return new MatcherParamResolverCheck(beanFactory);
         }
 
         /**
