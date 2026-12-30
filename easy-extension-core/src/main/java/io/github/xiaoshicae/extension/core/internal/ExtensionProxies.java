@@ -6,6 +6,7 @@ import io.github.xiaoshicae.extension.core.exception.ResolutionException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.AbstractList;
 import java.util.Collection;
@@ -40,6 +41,17 @@ public final class ExtensionProxies {
     }
 
     /**
+     * An extension point is public, but may inherit methods from a package-private interface, which reflection refuses
+     * to call from here unless told otherwise.
+     */
+    private static Method callable(Method method) {
+        if (!Modifier.isPublic(method.getDeclaringClass().getModifiers())) {
+            method.trySetAccessible();
+        }
+        return method;
+    }
+
+    /**
      * Forwards each call to the first implementation of the current binding and rethrows what that implementation threw.
      * {@code toString/hashCode/equals} never need a binding.
      */
@@ -64,7 +76,7 @@ public final class ExtensionProxies {
             }
             Object target = context.first(point);
             try {
-                return method.invoke(target, args);
+                return callable(method).invoke(target, args);
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }

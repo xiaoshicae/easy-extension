@@ -5,6 +5,8 @@ import io.github.xiaoshicae.extension.admin.webfixture.OwnMvcConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -16,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,9 +33,12 @@ public class AdminWebTest {
 
     /** A running application; requests carry no credentials and no tenant unless given as header name/value pairs. */
     private record Running(ConfigurableApplicationContext context) implements AutoCloseable {
+        String port() {
+            return context.getEnvironment().getProperty("local.server.port");
+        }
+
         HttpResponse<String> get(String path, String... headers) throws Exception {
-            String port = context.getEnvironment().getProperty("local.server.port");
-            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port() + path));
             if (headers.length > 0) {
                 request.headers(headers);
             }
@@ -137,11 +143,45 @@ public class AdminWebTest {
 
     @Test
     public void testAdminWorksUnderACustomPath() throws Exception {
-        for (String path : List.of("/ops", "ops")) {
+        for (String path : List.of("/ops", "ops", "/ops/", "ops//")) {
             try (Running app = start("--easy-extension.admin.path=" + path)) {
+                for (String home : List.of("/ops", "/ops/")) {
+                    assertTrue(app.get(home).headers().firstValue("Location").orElse("")
+                            .endsWith(":" + app.port() + "/ops/easy-extension-admin-ui/latest/index.html"), path + " " + home);
+                }
                 assertEquals(200, app.status("/ops/easy-extension-api/businesses"), path);
                 assertEquals(200, app.status("/ops/easy-extension-admin-ui/latest/index.html"), path);
             }
+        }
+    }
+
+    @Test
+    public void testAuthenticationUnderAPathWithATrailingSlash() throws Exception {
+        try (Running app = start(with(BASIC_AUTH, "--easy-extension.admin.path=/ops/"))) {
+            assertEquals(401, app.status("/ops/easy-extension-api/businesses"));
+            assertEquals(200, app.status("/ops/easy-extension-api/businesses", "Authorization", basic("admin:s3cr3t")));
+        }
+    }
+
+    /** Its local properties are visible to placeholders and configuration properties, but not to the Environment. */
+    static class LocalProperties {
+        @Bean
+        static PropertySourcesPlaceholderConfigurer placeholderConfigurer() {
+            Properties properties = new Properties();
+            properties.setProperty("easy-extension.admin.path", "/ops/");
+            PropertySourcesPlaceholderConfigurer configurer = new PropertySourcesPlaceholderConfigurer();
+            configurer.setProperties(properties);
+            return configurer;
+        }
+    }
+
+    @Test
+    public void testThePathMayComeFromAPlaceholderConfigurer() throws Exception {
+        try (Running app = start(new Class<?>[]{HostApplication.class, LocalProperties.class},
+                "--easy-extension.allow-unknown-business=true")) {
+            assertEquals(200, app.status("/ops/easy-extension-api/businesses"));
+            assertEquals(200, app.status("/ops/easy-extension-admin-ui/latest/index.html"));
+            assertEquals(404, app.status(BUSINESSES));
         }
     }
 

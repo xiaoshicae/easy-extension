@@ -4,12 +4,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
+import io.github.xiaoshicae.extension.core.exception.ResolutionException;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.EasyExtensionWebAutoConfiguration;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.ExtensionSessionInterceptor;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.MatcherParamResolver;
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Domain.Param;
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.DomainConfig;
+import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -28,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -38,6 +42,7 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 
 /**
  * The binding of HTTP requests is not magic: what is registered, for which paths, where the identity may come from, and
@@ -126,6 +131,38 @@ public class BindingTransparencyTest {
             assertEquals("biz.retail", probe(mvc, "/other/probe", "retail"));
             // no business matches: still bound, to the defaults (null business), not "unbound"
             assertEquals("null", probe(mvc, "/api/probe", "nobody"));
+        });
+    }
+
+    @Configuration
+    static class Cors implements WebMvcConfigurer {
+        @Override
+        public void addCorsMappings(CorsRegistry registry) {
+            registry.addMapping("/**").allowedOrigins("https://shop.example");
+        }
+    }
+
+    @Test
+    public void testCorsPreflightNeedsNoBusinessInStrictMode() {
+        mvcRunner.withUserConfiguration(Cors.class).withPropertyValues("easy-extension.allow-unknown-business=false").run(ctx -> {
+            MockMvc mvc = mvc(ctx);
+            // the browser only announces the header that identifies the business, it does not send its value
+            MockHttpServletResponse preflight = mvc.perform(options("/api/probe").header("Origin", "https://shop.example")
+                    .header("Access-Control-Request-Method", "GET")
+                    .header("Access-Control-Request-Headers", "X-Tenant")).andReturn().getResponse();
+            assertEquals(200, preflight.getStatus());
+            assertEquals("https://shop.example", preflight.getHeader("Access-Control-Allow-Origin"));
+            assertEquals("X-Tenant", preflight.getHeader("Access-Control-Allow-Headers"));
+
+            // the actual request is bound as usual, and still needs a business
+            assertEquals("biz.retail", mvc.perform(get("/api/probe").header("Origin", "https://shop.example")
+                    .header("X-Tenant", "retail")).andReturn().getResponse().getContentAsString());
+            ServletException failure = assertThrows(ServletException.class,
+                    () -> mvc.perform(get("/api/probe").header("Origin", "https://shop.example")));
+            assertEquals(ResolutionException.Reason.NO_BUSINESS_MATCHED,
+                    assertInstanceOf(ResolutionException.class, failure.getCause()).reason());
+            // an OPTIONS request that is no preflight is an ordinary request
+            assertThrows(ServletException.class, () -> mvc.perform(options("/api/probe")));
         });
     }
 

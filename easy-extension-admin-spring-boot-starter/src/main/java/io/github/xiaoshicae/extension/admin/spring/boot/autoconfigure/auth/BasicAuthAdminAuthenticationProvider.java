@@ -44,7 +44,7 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
     @Override
     public boolean authenticate(HttpServletRequest request) {
         String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith(SCHEME)) {
+        if (header == null || !header.regionMatches(true, 0, SCHEME, 0, SCHEME.length())) {
             return false;
         }
         String decoded;

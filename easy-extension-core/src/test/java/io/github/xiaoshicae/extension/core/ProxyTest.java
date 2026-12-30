@@ -10,6 +10,7 @@ import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -156,6 +157,60 @@ public class ProxyTest {
             assertEquals(all.size(), all.subList(0, all.size()).size());
             assertEquals(all.size(), all.toArray().length);
             assertTrue(all.containsAll(List.of(first)));
+        }
+    }
+
+    /** Not public: other packages reach its methods only through the extension points below. */
+    interface HiddenParent {
+        String inherited();
+    }
+
+    @ExtensionPoint
+    public interface PublicChild extends HiddenParent {
+    }
+
+    @DefaultImplementation
+    public static class DefaultPublicChild implements PublicChild {
+        @Override
+        public String inherited() {
+            return "default";
+        }
+    }
+
+    interface HiddenHook {
+        default void before(List<String> calls) {
+            calls.add("before");
+        }
+
+        default void failing(String... reasons) throws IOException {
+            throw new IOException(String.join(",", reasons));
+        }
+
+        void after();
+    }
+
+    @ExtensionPoint
+    public interface PublicHook extends HiddenHook {
+    }
+
+    @Test
+    public void testMethodsOfAPackagePrivateParentInterfaceCanBeCalled() {
+        ExtensionContext<Param> context = Fixtures.base().extensionPoint(PublicChild.class)
+                .defaultImplementation(new DefaultPublicChild()).strict(false).build();
+        assertEquals("default", context.callWith(Param.of("nobody"), () -> context.proxy(PublicChild.class).inherited()));
+    }
+
+    @Test
+    public void testTheNoOpDefaultRunsDefaultMethodsOfAPackagePrivateParentInterface() {
+        ExtensionContext<Param> context = Fixtures.base().extensionPoint(PublicHook.class).strict(false).build();
+        List<String> calls = new ArrayList<>();
+        context.runWith(Param.of("nobody"), () -> {
+            context.proxy(PublicHook.class).before(calls);
+            context.proxy(PublicHook.class).after();
+        });
+        assertEquals(List.of("before"), calls);
+        try (Binding ignored = context.bind(Param.of("nobody"))) {
+            assertEquals("a,b", assertThrows(IOException.class, () -> context.proxy(PublicHook.class).failing("a", "b")).getMessage());
         }
     }
 }

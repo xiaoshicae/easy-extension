@@ -33,6 +33,15 @@ class BasicAuthAdminAuthenticationProviderTest {
     }
 
     @Test
+    void schemeIsCaseInsensitive() {
+        var p = new BasicAuthAdminAuthenticationProvider("admin", "s3cr3t", "Admin");
+        String credentials = basic("admin", "s3cr3t").substring("Basic ".length());
+        assertTrue(p.authenticate(requestWithHeader("basic " + credentials)));
+        assertTrue(p.authenticate(requestWithHeader("BASIC " + credentials)));
+        assertFalse(p.authenticate(requestWithHeader("Basic")));
+    }
+
+    @Test
     void rejectsWrongPassword() {
         var p = new BasicAuthAdminAuthenticationProvider("admin", "s3cr3t", "Admin");
         assertFalse(p.authenticate(requestWithHeader(basic("admin", "wrong"))));
