@@ -45,7 +45,8 @@ public class EasyExtensionWebAutoConfiguration {
         FilterRegistrationBean<SessionCleanupFilter> registration = new FilterRegistrationBean<>();
         registration.setFilter(new SessionCleanupFilter(extensionContext));
         registration.addUrlPatterns("/*");
-        registration.setDispatcherTypes(EnumSet.of(DispatcherType.REQUEST));
+        // not FORWARD and INCLUDE: they run inside another dispatch, whose binding must survive them
+        registration.setDispatcherTypes(EnumSet.of(DispatcherType.REQUEST, DispatcherType.ASYNC));
         registration.setName("easyExtensionSessionCleanupFilter");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;

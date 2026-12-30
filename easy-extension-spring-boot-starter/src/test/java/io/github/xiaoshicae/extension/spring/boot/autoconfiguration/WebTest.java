@@ -27,6 +27,7 @@ import org.springframework.web.servlet.mvc.ParameterizableViewController;
 import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 import org.springframework.web.servlet.view.RedirectView;
 
+import java.util.EnumSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -201,6 +202,13 @@ public class WebTest {
             throw new ServletException("handler failed");
         }));
         assertNothingBound();
+    }
+
+    @Test
+    public void testTheFilterAlsoRunsForAsyncDispatches() {
+        // the work of an async request ends in a dispatch on a thread of its own
+        webRunner.run(ctx -> assertEquals(EnumSet.of(DispatcherType.REQUEST, DispatcherType.ASYNC),
+                ctx.getBean(FilterRegistrationBean.class).determineDispatcherTypes()));
     }
 
     // ---- auto-configuration
