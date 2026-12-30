@@ -1,5 +1,6 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.postprocessor;
 
+import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.beannamegenerator.ExtensionPointBeanNameGenerator;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.core.ResolvableType;
@@ -33,6 +34,19 @@ record ExtensionInjectTarget(Class<?> point, boolean all) {
         String beanName = all ? ExtensionPointBeanNameGenerator.genAllMatchedExtensionBeanName(point.getName())
                 : ExtensionPointBeanNameGenerator.genFirstMatchedExtensionBeanName(point.getName());
         return beanFactory.containsBean(beanName) ? beanFactory.getBean(beanName) : null;
+    }
+
+    /** Whether the type is an extension point at all, scanned or not: {@code false} for a {@code Set<X>}, whose point is {@code Set}. */
+    boolean isExtensionPoint() {
+        return point.isAnnotationPresent(ExtensionPoint.class);
+    }
+
+    /** For a type {@code @ExtensionInject} is not defined for, e.g. {@code Set<X>}. */
+    static String unsupportedMessage(ResolvableType type) {
+        return String.format(
+                "@ExtensionInject cannot inject [%s]: it takes an extension point X or a List<X>. For the implementations that answer the "
+                        + "current request use List<X>; for all beans of the type remove @ExtensionInject. (An extension point is an "
+                        + "@ExtensionPoint interface in a scanned package: the application package, or one added with @ExtensionScan.)", type);
     }
 
     String notScannedMessage() {

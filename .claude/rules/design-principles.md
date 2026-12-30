@@ -42,7 +42,7 @@
 
 - `@ExtensionInject` 从 1.0 起就是这个语义。不要用普通注入代替它,也不要改变普通 `List<X>` 的含义。
 - 普通注入单个 `X` 拿到的也是代理(`@Primary`),这是给构造器注入的便利。
-- starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。其他类型写在参数上会忽略注解、交还给 Spring(`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`),写在字段上则启动报错(`ExtensionInjectAnnotationBeanPostProcessor`)。
+- starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。其他类型写在字段上启动报错(`ExtensionInjectAnnotationBeanPostProcessor`);写在参数上会忽略注解、交还给 Spring,并打 `WARN`(`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`)。`Optional<X>`、`ObjectProvider<X>` 参数除外,里面就是 `X` 的代理。
 
 ### 3. 实现冲突是预期之中的,用顺序解决
 
@@ -99,6 +99,7 @@
 | 上一条的例外:静态资源、404 和只做 `forward:` / `redirect:` 的视图控制器,没匹配到业务时照常返回,不绑定 | 它们不执行应用的代码,原来连首页都是 500。严格模式不是访问控制。维护者 2026-12-30 确认;`StaticContentTest`、`WebTest` |
 | `MatcherParamResolver` 的返回类型和业务的 `Matcher<T>` 对不上,只告警,不让启动失败 | 应用可能还有别的入口能正常工作;原型做成启动失败时,有两类正常应用起不来(`MatcherParamResolverTypeTest`) |
 | 扩展点调用自己造成的无限递归不设层数上限,真溢出时才在异常里说明原因和改法 | 固定上限会误伤正常的深递归,栈小时又等不到上限就先溢出(`ProxyTest`、`BuildOnDefaultTest`) |
+| `@ExtensionInject` 写在不支持类型的参数上(如 `Set<X>`),5.x 只告警,6.0 才启动失败 | 直接报错会让现有应用升级后起不来;维护者 2026-12-30 确认 |
 
 ## 待实施:管理后台默认关闭(代码未改)
 
