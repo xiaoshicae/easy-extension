@@ -88,6 +88,7 @@ git config core.hooksPath .githooks
 
 | 规则文件 | 适用场景 |
 |---|---|
+| `rules/design-principles.md` | 改框架行为、公共 API、默认值,或提任何设计建议前 **必读**(为什么这样设计、已定的取舍) |
 | `rules/api-compatibility.md` | 改 `public` / `protected` 类型、SPI、注解、异常时 **必读** |
 | `rules/code-style.md` | 写新 Java 代码(命名、日志、异常、Java 21 特性) |
 | `rules/multi-module.md` | 跨模块改动 / 加新依赖 / 新建子模块 |
@@ -152,6 +153,7 @@ git config core.hooksPath .githooks
 └── rules/
     ├── api-compatibility.md
     ├── code-style.md
+    ├── design-principles.md
     ├── multi-module.md
     ├── release.md
     └── testing.md
@@ -172,3 +174,4 @@ git config core.hooksPath .githooks
 4. **改了 `public` API 必须自检兼容性**,主动召唤 `java-api-compat-reviewer`。
 5. **生产代码绝不用 `System.out`**。被 hook 挡到说明你没读 `rules/code-style.md`,回去读。
 6. **版本号是死契约**。任何涉及 `<version>` 的改动必须走 `/release-prep` 同步全部 9 处(根 pom + 4 子模块 + properties + README + doc + frontend),不要手改其中一个。
+7. **提设计建议前先弄清原来为什么这样设计**。读 `rules/design-principles.md`,写明的理由附出处,自己的推断要标明;和已定的取舍冲突时,先说明冲突,由维护者决定。
