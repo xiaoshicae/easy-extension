@@ -56,9 +56,9 @@ public class ExtensionComponentScanner extends ClassPathBeanDefinitionScanner {
 
     @Override
     protected void registerBeanDefinition(BeanDefinitionHolder holder, BeanDefinitionRegistry registry) {
-        AnnotationMetadata metadata = ((AnnotatedBeanDefinition) holder.getBeanDefinition()).getMetadata();
-        if (metadata.isInterface()) {
-            registerExtensionPoint(holder.getBeanDefinition().getBeanClassName(), registry);
+        // for a scoped bean (@RefreshScope, ...) this is the definition of the proxy, which has no metadata
+        if (holder.getBeanDefinition() instanceof AnnotatedBeanDefinition definition && definition.getMetadata().isInterface()) {
+            registerExtensionPoint(definition.getBeanClassName(), registry);
         } else {
             super.registerBeanDefinition(holder, registry);
         }

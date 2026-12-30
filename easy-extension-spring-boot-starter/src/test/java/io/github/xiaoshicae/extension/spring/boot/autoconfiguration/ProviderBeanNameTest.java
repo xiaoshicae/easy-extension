@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class ProviderBeanNameTest {
     private static final String FIXTURES = "io.github.xiaoshicae.extension.spring.boot.samenamefixture";
+    private static final String SCOPED_FIXTURES = "io.github.xiaoshicae.extension.spring.boot.scopednamefixture";
 
     @Test
     public void testOnlyTheSecondClassOfTheSameNameGetsItsFullName() {
@@ -27,6 +28,22 @@ public class ProviderBeanNameTest {
         assertEquals(FIXTURES + ".a.OrderBusiness", registry.getBeanDefinition("orderBusiness").getBeanClassName());
         assertEquals(FIXTURES + ".b.OrderBusiness",
                 registry.getBeanDefinition(FIXTURES + ".b.OrderBusiness").getBeanClassName());
+    }
+
+    /** The definition of a scoped class is registered under another name, its own name belongs to the proxy. */
+    @Test
+    public void testClassesOfTheSameNameMayBeScoped() {
+        SimpleBeanDefinitionRegistry registry = new SimpleBeanDefinitionRegistry();
+        ExtensionComponentScanner scanner = new ExtensionComponentScanner(registry);
+
+        scanner.scan(SCOPED_FIXTURES);
+        scanner.scan(SCOPED_FIXTURES);
+
+        assertEquals(SCOPED_FIXTURES + ".a.OrderBusiness", registry.getBeanDefinition("scopedTarget.orderBusiness").getBeanClassName());
+        assertEquals(SCOPED_FIXTURES + ".b.OrderBusiness",
+                registry.getBeanDefinition("scopedTarget." + SCOPED_FIXTURES + ".b.OrderBusiness").getBeanClassName());
+        assertTrue(registry.containsBeanDefinition("orderBusiness"));
+        assertTrue(registry.containsBeanDefinition(SCOPED_FIXTURES + ".b.OrderBusiness"));
     }
 
     @Configuration
