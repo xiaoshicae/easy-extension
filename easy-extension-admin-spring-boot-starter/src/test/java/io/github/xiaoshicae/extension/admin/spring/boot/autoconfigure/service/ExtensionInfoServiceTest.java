@@ -108,6 +108,27 @@ public class ExtensionInfoServiceTest {
         assertTrue(info.sourceCode().contains("Order"), info.sourceCode());
     }
 
+    /** What the admin shows for a class with this comment in its source. */
+    private static String shown(String comment) {
+        SourceCodeReader sources = new SourceCodeReader(new DefaultResourceLoader()) {
+            @Override
+            public String readSourceCode(Class<?> clazz) {
+                return "package any;\n\n" + comment + "\npublic record Order(String id) {\n}\n";
+            }
+        };
+        return new ClassInfoResolver(sources, new MetadataJsonReader()).resolve(Order.class).comment();
+    }
+
+    @Test
+    public void testCommentsAreShownWithoutTheirMarkers() {
+        assertEquals("Freight calculation.", shown("/** Freight calculation. */"));
+        assertEquals("first\nsecond\nlast", shown("/**\n * first\n *\n * second\n * last */"));
+        assertEquals("first\nlast", shown("/**\n * first\n * last\n **/"));
+        assertEquals("no javadoc", shown("/* no javadoc */"));
+        assertEquals("one line", shown("// one line"));
+        assertEquals("2 * 3 / 4", shown("/** 2 * 3 / 4 */"));
+    }
+
     @Test
     public void testExtensionPointOrderAcceptsSimpleAndFullNames() {
         var properties = new EasyExtensionAdminConfigurationProperties();

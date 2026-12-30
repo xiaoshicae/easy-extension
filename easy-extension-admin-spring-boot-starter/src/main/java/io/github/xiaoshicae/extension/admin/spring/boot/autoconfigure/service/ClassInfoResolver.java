@@ -27,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class ClassInfoResolver {
     private static final Logger logger = LoggerFactory.getLogger(ClassInfoResolver.class);
-    private static final List<String> COMMENT_MARKERS = List.of("/**", "*/", "*", "//");
+    private static final List<String> COMMENT_MARKERS = List.of("/**", "/*", "*", "//");
 
     private final SourceCodeReader sourceCodeReader;
     private final MetadataJsonReader metadataReader;
@@ -91,8 +91,9 @@ final class ClassInfoResolver {
     }
 
     private static String withoutMarker(String line) {
-        return COMMENT_MARKERS.stream().filter(line::startsWith).findFirst()
-                .map(marker -> line.substring(marker.length()).strip()).orElse(line);
+        String text = line.endsWith("*/") ? line.substring(0, line.length() - 2) : line;
+        return COMMENT_MARKERS.stream().filter(text::startsWith).findFirst()
+                .map(marker -> text.substring(marker.length())).orElse(text).strip();
     }
 
     private static String methodSummary(Class<?> clazz) {

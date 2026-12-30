@@ -296,7 +296,7 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 | `easy-extension.enable-session-auto-cleanup` | `true` | 请求结束兜底清理线程上残留的绑定 |
 | `easy-extension.matcher-param-type` | 自动推导 | 显式指定匹配参数类型 |
 | `easy-extension.admin.enable` | `true` | 管理后台开关(引入 admin 依赖后) |
-| `easy-extension.admin.path` | `/easy-extension-admin` | 管理后台访问路径 |
+| `easy-extension.admin.path` | `/easy-extension-admin` | 管理后台访问路径,不能是根路径 `/` |
 | `easy-extension.admin.auth.basic.username` / `password` | 空 | 配置后启用 Basic 认证；两者须同时配置，只配一个会启动失败 |
 | `easy-extension.admin.allowed-origins` | 空 | 允许跨域调用后台 API 的来源;为空时后台不添加跨域规则(应用自己的全局规则仍然有效);后台页面与 API 同源,不需要配置 |
 | `easy-extension.admin.extension-point-order` | 空 | 扩展点在后台的展示顺序 |

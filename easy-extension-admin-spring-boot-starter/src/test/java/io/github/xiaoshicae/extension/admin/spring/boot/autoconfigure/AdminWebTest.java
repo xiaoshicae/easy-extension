@@ -38,7 +38,7 @@ public class AdminWebTest {
         }
 
         HttpResponse<String> get(String path, String... headers) throws Exception {
-            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port() + path));
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port() + path));
             if (headers.length > 0) {
                 request.headers(headers);
             }
@@ -61,7 +61,8 @@ public class AdminWebTest {
 
     private static Running start(Class<?>[] sources, String... args) {
         List<String> all = new ArrayList<>(List.of(args));
-        all.addAll(List.of("--server.port=0", "--spring.main.banner-mode=off", "--logging.level.root=ERROR"));
+        // not all addresses: another program may use the same port on 127.0.0.1, and would answer the requests
+        all.addAll(List.of("--server.address=127.0.0.1", "--server.port=0", "--spring.main.banner-mode=off", "--logging.level.root=ERROR"));
         return new Running(new SpringApplication(sources).run(all.toArray(String[]::new)));
     }
 
@@ -235,6 +236,14 @@ public class AdminWebTest {
         }
         return captured.toString(StandardCharsets.UTF_8).lines()
                 .filter(line -> line.contains("the admin at [/easy-extension-admin] has no authentication of its own")).count();
+    }
+
+    @Test
+    public void testTheRootOfTheApplicationIsNoAdminPath() {
+        for (String root : List.of("/", "//")) {
+            assertEquals("Admin path must not be the root of the application, use e.g. /easy-extension-admin",
+                    startupFailure("--easy-extension.admin.path=" + root));
+        }
     }
 
     @Test
