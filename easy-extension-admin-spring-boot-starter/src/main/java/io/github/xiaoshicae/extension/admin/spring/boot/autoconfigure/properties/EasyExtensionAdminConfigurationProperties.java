@@ -7,10 +7,10 @@ import java.util.List;
 @ConfigurationProperties("easy-extension.admin")
 public class EasyExtensionAdminConfigurationProperties {
     /**
-     * 是否启用admin
-     * admin is enabled
+     * 是否启用管理后台，默认关闭：后台会展示源码。只有 true 才启用。
+     * Whether the admin is on. Off by default, because it shows source code; only true turns it on.
      */
-    private Boolean enable = true;
+    private Boolean enable = false;
 
     /**
      * 管理后台访问的path，不能是根路径 /

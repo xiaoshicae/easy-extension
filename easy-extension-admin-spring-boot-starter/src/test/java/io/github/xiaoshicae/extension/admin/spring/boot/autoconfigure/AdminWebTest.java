@@ -59,7 +59,16 @@ public class AdminWebTest {
         return start(new Class<?>[]{HostApplication.class}, args);
     }
 
+    /** The admin is on, unless the arguments say something about it themselves. */
     private static Running start(Class<?>[] sources, String... args) {
+        List<String> all = new ArrayList<>(List.of(args));
+        if (all.stream().noneMatch(arg -> arg.startsWith("--easy-extension.admin.enable"))) {
+            all.add("--easy-extension.admin.enable=true");
+        }
+        return startAsConfigured(sources, all.toArray(String[]::new));
+    }
+
+    private static Running startAsConfigured(Class<?>[] sources, String... args) {
         List<String> all = new ArrayList<>(List.of(args));
         // not all addresses: another program may use the same port on 127.0.0.1, and would answer the requests
         all.addAll(List.of("--server.address=127.0.0.1", "--server.port=0", "--spring.main.banner-mode=off", "--logging.level.root=ERROR"));
@@ -223,19 +232,64 @@ public class AdminWebTest {
         assertEquals("username must not be empty", startupFailure("--easy-extension.admin.auth.basic.password=s3cr3t"));
     }
 
-    /** How often a start with these arguments warns that the admin is open. */
-    private static long openAccessWarnings(String... args) {
+    /** How many lines with this text the action logs. */
+    private static long logged(String text, Runnable action) {
         // Spring Boot resets logback while starting, which drops appenders: read the console instead
         PrintStream console = System.out;
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
         try {
-            start(with(args, "--logging.level." + EasyExtensionAdminAutoConfiguration.class.getName() + "=WARN")).close();
+            action.run();
         } finally {
             System.setOut(console);
         }
-        return captured.toString(StandardCharsets.UTF_8).lines()
-                .filter(line -> line.contains("the admin at [/easy-extension-admin] has no authentication of its own")).count();
+        return captured.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains(text)).count();
+    }
+
+    /** How often a start with these arguments warns that the admin is open. */
+    private static long openAccessWarnings(String... args) {
+        return logged("the admin at [/easy-extension-admin] has no authentication of its own",
+                () -> start(with(args, "--logging.level." + EasyExtensionAdminAutoConfiguration.class.getName() + "=WARN")).close());
+    }
+
+    /** How often a start with these arguments, and nothing else about the admin, says that it is off. */
+    private static long disabledHints(String... args) {
+        return logged("the admin is off. Set easy-extension.admin.enable=true to turn it on", () -> startAsConfigured(
+                new Class<?>[]{HostApplication.class}, with(args, "--logging.level." + AdminDisabledHintAutoConfiguration.class.getName() + "=INFO")).close());
+    }
+
+    @Test
+    public void testTheAdminIsOffByDefault() throws Exception {
+        for (String[] args : new String[][]{{}, {"--easy-extension.admin.enable=false"}, {"--easy-extension.admin.enable="},
+                BASIC_AUTH, {"--easy-extension.admin.path=/"}}) {
+            try (Running app = startAsConfigured(new Class<?>[]{HostApplication.class}, args)) {
+                for (String path : List.of(ADMIN, ADMIN + "/", BUSINESSES, ADMIN + "/easy-extension-admin-ui/latest/index.html",
+                        "/webjars/easy-extension-admin-ui/latest/index.html", "/easy-extension/admin-ui/latest/index.html")) {
+                    assertEquals(404, app.status(path), path);
+                }
+                assertEquals(200, app.status("/host", "X-Tenant", "known"));
+                assertEquals("home", app.get("/", "X-Tenant", "known").body(), "bound, also if the unused path of the admin is /");
+            }
+        }
+    }
+
+    @Test
+    public void testAnAdminThatIsOffIsReportedUnlessThatWasAskedFor() {
+        assertEquals(1, disabledHints());
+        assertEquals(1, disabledHints("--spring.main.lazy-initialization=true"));
+        assertEquals(1, disabledHints("--easy-extension.admin.enable=yes"), "only true turns it on");
+        assertEquals(0, disabledHints("--easy-extension.admin.enable=false"));
+        assertEquals(0, disabledHints("--spring.autoconfigure.exclude=" + EasyExtensionAdminAutoConfiguration.class.getName()));
+        assertEquals(0, disabledHints("--easy-extension.admin.enable=true"));
+    }
+
+    @Test
+    public void testTheUiIsOnlyServedBelowTheAdminPath() throws Exception {
+        try (Running app = start()) {
+            assertEquals(200, app.status(ADMIN + "/easy-extension-admin-ui/latest/index.html"));
+            assertEquals(200, app.status(ADMIN + "/easy-extension-admin-ui/latest/scripts/loading.js"));
+            assertEquals(404, app.status("/webjars/easy-extension-admin-ui/latest/index.html"));
+        }
     }
 
     @Test

@@ -18,7 +18,7 @@
 | `easy-extension-annotation-processor` | Maven | 编译期 APT,零依赖 |
 | `easy-extension-spring-boot-starter` | Maven | Spring 集成(依赖 core) |
 | `easy-extension-admin-spring-boot-starter` | Maven | 管理后台(依赖 core + spring-web + javaparser) |
-| `easy-extension-admin-ui-frontend` | npm / React | 后台前端,作为 webjar 嵌入 admin-starter |
+| `easy-extension-admin-ui-frontend` | npm / React | 后台前端,构建产物嵌入 admin-starter |
 | `easy-extension-intellij-plugin` | Gradle / Java | IDE 插件(IntelliJ Platform),独立发布到 JetBrains Marketplace |
 
 模块依赖**单向**(starter → core,反向禁止)。详见 `rules/multi-module.md`。

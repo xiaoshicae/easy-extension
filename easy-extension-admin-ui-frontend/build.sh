@@ -2,7 +2,7 @@
 set -e
 
 # Always output to 'latest' directory to avoid version mismatch issues
-EASY_EXTENSION_ADMIN_UI_DIR='../easy-extension-admin-spring-boot-starter/src/main/resources/META-INF/resources/webjars/easy-extension-admin-ui'
+EASY_EXTENSION_ADMIN_UI_DIR='../easy-extension-admin-spring-boot-starter/src/main/resources/META-INF/easy-extension/admin-ui'
 TARGET_DIR=${EASY_EXTENSION_ADMIN_UI_DIR}/latest
 
 echo "Installing dependencies..."
