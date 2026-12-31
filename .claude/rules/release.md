@@ -92,11 +92,8 @@ mvn clean install -DskipTests=false   # 完整测试 + 安装到本地 .m2
 # 列出本机 GPG key
 gpg --list-secret-keys --keyid-format=long
 
-# 测试签名(非交互模式)
-echo test | gpg --batch --no-tty --local-user <KEY_ID> --output /tmp/test.sig --detach-sign
-
-# 验证签名
-gpg --verify /tmp/test.sig
+# 测试签名并验证;密钥上锁时会弹密码框
+echo test | gpg --batch --no-tty --local-user <KEY_ID> --sign | gpg --verify
 ```
 
 如果 GPG 没配,看 README 或之前 commit `a07b920 refactor: harden source extraction & isolate gpg signing`。
@@ -138,8 +135,8 @@ git checkout main && git pull
 git tag -a v4.0.0 -m "Release 4.0.0"
 git push origin v4.0.0
 
-# 3. 构建、测试、签名并上传到 Central Portal(要求 JDK 21)
-mvn -B clean deploy -Prelease
+# 3. 解锁签名密钥(会弹密码框),紧接着构建、测试、签名并上传到 Central Portal(要求 JDK 21)
+echo test | gpg --batch --no-tty --detach-sign > /dev/null && mvn -B clean deploy -Prelease
 
 # 4. 打开 https://central.sonatype.com/publishing/deployments
 #    等校验通过(VALIDATED),确认文件无误后点 Publish。
@@ -149,6 +146,7 @@ mvn -B clean deploy -Prelease
 说明:
 
 - 插件默认不会自动发布(没配 `autoPublish`),所以第 4 步需要你在 Portal 里手动点 Publish;确认无误前随时可以 Drop。
+- 第 3 步的解锁不能省:`-B` 会让 maven-gpg-plugin 给 gpg 加 `--pinentry-mode error`,不弹密码框,密钥上锁就报 `No pinentry`(中文环境是 `缺少 pinentry`)。解锁后默认 10 分钟不用会重新上锁。
 - `deploy` 阶段只运行 `central-publishing-maven-plugin` 的 `publish`(它以 extension 方式接管),不会执行 `maven-deploy-plugin`,所以根 pom 不需要 `distributionManagement`。
 - 同一个版本一旦 Publish **不可撤回、不可覆盖**,有问题只能发补丁版本(见"紧急回滚")。
 - 一次 `deploy` 会上传 4 个 Maven 模块(core / annotation-processor / spring-boot-starter / admin-spring-boot-starter)。admin 必须与 core 同版本发布。

@@ -164,13 +164,14 @@ done
 # 列 secret keys
 gpg --list-secret-keys --keyid-format=long
 
-# 测试签名能力(非交互)
-echo test | gpg --batch --no-tty --output /tmp/test.sig --detach-sign 2>&1
+# 测试签名能力;密钥上锁时会弹密码框,由用户本人输入
+echo test | gpg --batch --no-tty --detach-sign > /dev/null
 echo $?
 ```
 
 - 没有 secret key → 提示用户先生成,不能发 Maven Central
-- 签名报错 → 检查 `~/.gnupg/` 权限、`gpg-agent` 配置
+- 报 `Inappropriate ioctl for device` 或 `No pinentry` → 弹不出密码框:在 `~/.gnupg/gpg-agent.conf` 里配图形化的 `pinentry-program /opt/homebrew/bin/pinentry-mac`,再运行 `gpgconf --kill gpg-agent`
+- 其他签名报错 → 检查 `~/.gnupg/` 权限、`gpg-agent` 配置
 
 ### 9. Maven settings.xml 权限
 
@@ -209,12 +210,16 @@ git tag -l "v${NEW_VER}" "${NEW_VER}"
   3. 合并后在 main 上:
      git checkout main && git pull
      git tag -a v${NEW_VER} -m "Release ${NEW_VER}" && git push origin v${NEW_VER}
-     git checkout v${NEW_VER} && mvn -B clean deploy -Prelease; git checkout main
+     git checkout v${NEW_VER} \
+       && echo test | gpg --batch --no-tty --detach-sign > /dev/null \
+       && mvn -B clean deploy -Prelease; git checkout main
   4. https://central.sonatype.com/publishing/deployments 等 VALIDATED 后点 Publish
   5. GitHub Release(内容取自 CHANGELOG)
 ```
 
 `-Prelease` 不能省:GPG 签名在这个 profile 里,不带它 Portal 会因为缺签名拒收。
+
+`mvn` 前面的测试签名也不能省:它负责解锁密钥,密钥上锁时 `mvn -B` 会报 `No pinentry`(原因见 `.claude/rules/release.md`)。第 8 步那次不能代替它:解锁后默认 10 分钟不用就会重新上锁。
 
 ## 用法
 
@@ -226,6 +231,5 @@ git tag -l "v${NEW_VER}" "${NEW_VER}"
 ## 注意
 
 - 这个 skill **不会**直接执行 `mvn deploy` —— 那是手动操作,发布走 Central Portal(`central-publishing-maven-plugin`),上传后在 Portal 里手动 Publish
-- GPG 签名使用 `--batch --no-tty`,需要图形化 pinentry:`~/.gnupg/gpg-agent.conf` 里配 `pinentry-program /opt/homebrew/bin/pinentry-mac`,否则签名报 `No pinentry`
 - 也**不会**自动打 tag —— 留给用户手动确认
 - 但会改文件(版本号同步),改完后**必须 commit**
