@@ -3,10 +3,13 @@
 ## Unreleased
 
 **Before upgrading:**
+- The admin is off by default, and its beans do not exist then. Set `easy-extension.admin.enable=true` where it is used. Without it, application code that injects `ExtensionInfoService`, `EasyExtensionAdminConfigurationProperties` or another bean of the admin fails the startup, unless it injects an `ObjectProvider` of it.
 - In strict mode, static resources are served even if no business matches. Strict mode is no access control: files that not everybody may read need protection of their own, even if a request without a business could not reach them until now.
 
 ### Changed
-- Admin: `easy-extension.admin.path=/` fails the startup. Neither the UI nor the API worked there, and the admin took over `/` of the application.
+- Admin: `easy-extension.admin.enable` defaults to `false`, and only `true` turns the admin on. The dependency is part of the application in every environment and the admin shows source code, so a missing property must not expose it. As long as the property is missing or has another value (`yes`, `1`), one `INFO` line at startup says how to turn the admin on. While the admin is off, its paths are bound like all others.
+- Admin: the UI files moved out of `META-INF/resources/webjars`, where Spring Boot served them at `/webjars/easy-extension-admin-ui/...` even with the admin turned off. The address below `easy-extension.admin.path` is unchanged.
+- Admin: `easy-extension.admin.path=/` fails the startup of an application that turns the admin on. Neither the UI nor the API worked there, and the admin took over `/` of the application.
 - Starter: a `WARN` at startup if the `MatcherParamResolver` bean returns a type that one of the businesses can never match on (`MatcherParamResolver<Long>` next to `Matcher<String>`). No request can be bound then: each fails with a `ClassCastException`, which does not name the cause.
 - Starter: the error for `@ExtensionInject` on a field of an unsupported type (`Set<X>`, ...) names the alternatives.
 - Starter: the packages are scanned before the `BeanDefinitionRegistryPostProcessor`s that have no order, no longer among them (`ExtensionScannerConfigurer` is `Ordered`). This only matters to a processor that registers a bean under the name of a scanned class to replace it: use a `@Bean` method for that.

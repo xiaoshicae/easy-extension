@@ -76,6 +76,8 @@
 
 漏配时应当是"用不了",而不是"放行"或"暴露"。这一条由已有的选择归纳而来:业务匹配默认严格("明确每次请求的业务身份"),后台允许跨域的来源默认为空,Basic 认证只配一半会启动失败。
 
+管理后台也默认关闭:依赖随 jar 进入所有环境,开关却是按环境配的,漏配时应当是看不到页面,而不是暴露源码。后台的页面文件不放在 `META-INF/resources` 下:那里的文件由 Spring Boot 直接提供,不受开关控制。
+
 ### 8. core 不依赖 Spring,starter 只做适配
 
 依赖方向见 `multi-module.md`。两个直接后果:
@@ -100,20 +102,7 @@
 | `MatcherParamResolver` 的返回类型和业务的 `Matcher<T>` 对不上,只告警,不让启动失败 | 应用可能还有别的入口能正常工作;原型做成启动失败时,有两类正常应用起不来(`MatcherParamResolverTypeTest`) |
 | 扩展点调用自己造成的无限递归不设层数上限,真溢出时才在异常里说明原因和改法 | 固定上限会误伤正常的深递归,栈小时又等不到上限就先溢出(`ProxyTest`、`BuildOnDefaultTest`) |
 | `@ExtensionInject` 写在不支持类型的参数上(如 `Set<X>`),5.x 只告警,6.0 才启动失败 | 直接报错会让现有应用升级后起不来;维护者 2026-12-30 确认 |
-
-## 待实施:管理后台默认关闭(代码未改)
-
-维护者 2026-12-30 已决定默认关闭,并确认了下面的做法;在单独的 PR 里实施。
-
-- **现状**:引入 admin 依赖即启用;没配认证时后台不拦任何请求,只在启动时打 `WARN`。
-- **理由**:依赖随 jar 进入所有环境,开关却是按环境配的。漏配时应当是看不到页面,而不是暴露源码(原则 7)。
-- **方案**:`easy-extension.admin.enable` 默认 `false`;引了依赖但没写这个开关时,启动打一行 `INFO` 说明怎么打开,显式写了 `false` 就不打;启用但没配认证时保留现有的 `WARN`。
-- **不做**"配了认证就自动启用":一个开关会有两种含义(原则 6)。
-- **已知缺口**:关掉后台后,`/webjars/easy-extension-admin-ui/latest/index.html` 仍返回 200(2026-12-30 在 Spring Boot 4.0.5 上实测)。页面资源放在 `META-INF/resources/webjars/` 下,由 Spring Boot 默认的 `/webjars/**` 提供,不受开关控制。这只是没有数据的空页面,API 是 404;要做到"看不到页面",得把资源挪出 `META-INF/resources`(`EasyExtensionWebMvcConfigurer` 的 `UI_LOCATION` 和前端的 `build.sh`)。
-- **连带改动**:README、Wiki、`CHANGELOG.md`、示例工程;`AdminWebTest` 基本依赖默认开启,启动参数要补 `enable=true`。
-- **版本**:默认行为变了,至少 bump minor,不放进 patch 版本。
-
-实施后删掉本节,把结论并入原则 7。
+| 管理后台只有 `easy-extension.admin.enable=true` 才启用,不做"配了认证就自动启用" | 原则 6、7;维护者 2026-12-30 决定;`AdminWebTest` |
 
 ## 提设计建议之前
 

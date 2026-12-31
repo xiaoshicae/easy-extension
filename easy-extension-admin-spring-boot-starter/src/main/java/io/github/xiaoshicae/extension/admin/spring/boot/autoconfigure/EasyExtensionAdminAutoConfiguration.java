@@ -41,13 +41,14 @@ import java.util.Map;
  * This configuration is only activated when:
  * <ul>
  *   <li>The application is a servlet-based web application</li>
- *   <li>The property {@code easy-extension.admin.enable} is not set to {@code false}</li>
+ *   <li>The property {@code easy-extension.admin.enable} is {@code true}. It is off by default: the dependency is part of
+ *   the application in every environment, and the admin shows source code</li>
  * </ul>
  * The API additionally needs an {@link ExtensionContext} bean.
  */
 @AutoConfiguration(afterName = "io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-@ConditionalOnProperty(value = "easy-extension.admin.enable", matchIfMissing = true)
+@ConditionalOnProperty(name = "easy-extension.admin.enable", havingValue = "true")
 @EnableConfigurationProperties(EasyExtensionAdminConfigurationProperties.class)
 public class EasyExtensionAdminAutoConfiguration {
     private static final Logger logger = LoggerFactory.getLogger(EasyExtensionAdminAutoConfiguration.class);

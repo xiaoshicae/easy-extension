@@ -13,7 +13,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 public class EasyExtensionWebMvcConfigurer implements WebMvcConfigurer {
     private static final String UI_PATTERN = "/easy-extension-admin-ui/**";
-    private static final String UI_LOCATION = "classpath:/META-INF/resources/webjars/easy-extension-admin-ui/";
+    // not META-INF/resources: Spring Boot serves that by itself, also when the admin is off
+    private static final String UI_LOCATION = "classpath:/META-INF/easy-extension/admin-ui/";
     private static final String API_PATTERN = Consts.API_URL_SUFFIX + "/**";
     private static final long CORS_MAX_AGE_SECONDS = 24 * 60 * 60;
 

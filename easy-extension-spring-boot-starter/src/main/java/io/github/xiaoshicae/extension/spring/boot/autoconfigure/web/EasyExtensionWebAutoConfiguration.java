@@ -99,10 +99,11 @@ public class EasyExtensionWebAutoConfiguration {
 
         /**
          * The admin UI belongs to no business: binding its requests would fail them in strict mode. The module is optional
-         * and may not be depended on, hence the names.
+         * and may not be depended on, hence the names. While the admin is off, the paths belong to the application.
          */
         private static List<String> adminPaths(Environment environment) {
-            if (!ClassUtils.isPresent(ADMIN_CONFIGURATION, EasyExtensionWebAutoConfiguration.class.getClassLoader())) {
+            if (!"true".equalsIgnoreCase(environment.getProperty("easy-extension.admin.enable"))
+                    || !ClassUtils.isPresent(ADMIN_CONFIGURATION, EasyExtensionWebAutoConfiguration.class.getClassLoader())) {
                 return List.of();
             }
             String path = environment.getProperty("easy-extension.admin.path", "/easy-extension-admin");

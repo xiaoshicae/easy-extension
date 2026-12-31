@@ -309,7 +309,7 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 | `easy-extension.async-propagation` | `false` | 让 `@Async` / `applicationTaskExecutor` 的任务沿用提交者的业务绑定 |
 | `easy-extension.enable-session-auto-cleanup` | `true` | 请求结束兜底清理线程上残留的绑定 |
 | `easy-extension.matcher-param-type` | 自动推导 | 显式指定匹配参数类型 |
-| `easy-extension.admin.enable` | `true` | 管理后台开关(引入 admin 依赖后) |
+| `easy-extension.admin.enable` | `false` | 管理后台开关(引入 admin 依赖后),只有 `true` 才启用 |
 | `easy-extension.admin.path` | `/easy-extension-admin` | 管理后台访问路径,不能是根路径 `/` |
 | `easy-extension.admin.auth.basic.username` / `password` | 空 | 配置后启用 Basic 认证；两者须同时配置，只配一个会启动失败 |
 | `easy-extension.admin.allowed-origins` | 空 | 允许跨域调用后台 API 的来源;为空时后台不添加跨域规则(应用自己的全局规则仍然有效);后台页面与 API 同源,不需要配置 |
@@ -327,11 +327,20 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 </dependency>
 ```
 
+后台默认关闭,在需要的环境里打开:
+
+```yaml
+easy-extension:
+  admin:
+    enable: true
+    auth.basic: { username: ops, password: "${ADMIN_PASSWORD}" }
+```
+
 默认访问 `/easy-extension-admin`。
 
 ![管理后台](/doc/admin-extension.png)
 
-> **安全提示**:管理后台会展示扩展点、能力、业务的**源码**。它默认启用,**不配置认证时不做任何校验**(启动时会打印 `WARN`)。生产环境请配置 `easy-extension.admin.auth.basic`(或注册自己的 `AdminAuthenticationProvider` 接入 Spring Security),或设置 `easy-extension.admin.enable=false` 关闭。
+> **安全提示**:管理后台会展示扩展点、能力、业务的**源码**。启用后**不配置认证就不做任何校验**(启动时会打印 `WARN`),在外部可以访问到的环境里启用时,请配置 `easy-extension.admin.auth.basic`,或注册自己的 `AdminAuthenticationProvider` 接入 Spring Security。
 
 ## IDE 插件
 
