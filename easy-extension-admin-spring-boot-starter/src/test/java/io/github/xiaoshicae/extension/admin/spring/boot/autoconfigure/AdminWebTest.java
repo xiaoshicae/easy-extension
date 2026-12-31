@@ -156,8 +156,11 @@ public class AdminWebTest {
         for (String path : List.of("/ops", "ops", "/ops/", "ops//")) {
             try (Running app = start("--easy-extension.admin.path=" + path)) {
                 for (String home : List.of("/ops", "/ops/")) {
-                    assertTrue(app.get(home).headers().firstValue("Location").orElse("")
-                            .endsWith(":" + app.port() + "/ops/easy-extension-admin-ui/latest/index.html"), path + " " + home);
+                    HttpResponse<String> response = app.get(home);
+                    // Tomcat answers with an absolute address before Spring Boot 4.2 and with a relative one since then
+                    URI target = response.uri().resolve(response.headers().firstValue("Location").orElse(""));
+                    assertEquals("http://127.0.0.1:" + app.port() + "/ops/easy-extension-admin-ui/latest/index.html",
+                            target.toString(), path + " " + home);
                 }
                 assertEquals(200, app.status("/ops/easy-extension-api/businesses"), path);
                 assertEquals(200, app.status("/ops/easy-extension-admin-ui/latest/index.html"), path);

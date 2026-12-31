@@ -20,6 +20,34 @@ jobs:
           cache: maven
       - run: mvn -B verify
 
+  # The JARs are compiled with the Spring Boot version in pom.xml, but run with the version of the application.
+  spring-boot:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [4.0.11, 4.1.4, 4.2.1]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: mvn -B test-compile
+      - name: Test the compiled classes with Spring Boot ${{ matrix.version }}
+        env:
+          BOOT: ${{ matrix.version }}
+        run: |
+          bom=$(curl -fsS --retry 3 "https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/$BOOT/spring-boot-dependencies-$BOOT.pom")
+          managed() { sed -n "s:.*<$1.version>\(.*\)</$1.version>.*:\1:p" <<< "$bom"; }
+          mvn -B test \
+            -Dspring-boot-starter.version="$BOOT" -Dspring-boot-starter-web.version="$BOOT" -Dspring-boot-test.version="$BOOT" \
+            -Dspring.version="$(managed spring-framework)" -Dspring-test.version="$(managed spring-framework)" \
+            -Djackson.version="$(managed jackson-bom)" -Dslf4j.version="$(managed slf4j)"
+          grep -qF "/spring-boot-$BOOT.jar" easy-extension-*/target/surefire-reports/*.xml \
+            || { echo "::error::the tests did not run with Spring Boot $BOOT"; exit 1; }
+
   admin-ui:
     runs-on: ubuntu-latest
     defaults:
