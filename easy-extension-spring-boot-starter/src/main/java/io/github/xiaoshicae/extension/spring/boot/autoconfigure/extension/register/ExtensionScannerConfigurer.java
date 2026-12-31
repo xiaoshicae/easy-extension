@@ -8,6 +8,7 @@ import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProce
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.Ordered;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -21,7 +22,7 @@ import java.util.Set;
  * Scans the registered packages. There is exactly one of these per context; {@link #registerScanPackages} adds packages to it
  * from wherever they come (auto-configuration packages, {@code @ExtensionScan}).
  */
-public class ExtensionScannerConfigurer implements BeanDefinitionRegistryPostProcessor, ApplicationContextAware {
+public class ExtensionScannerConfigurer implements BeanDefinitionRegistryPostProcessor, ApplicationContextAware, Ordered {
     static final String BEAN_NAME = ExtensionScannerConfigurer.class.getName();
 
     private String scanPackages;
@@ -38,6 +39,15 @@ public class ExtensionScannerConfigurer implements BeanDefinitionRegistryPostPro
     @Override
     public void setApplicationContext(ApplicationContext applicationContext) {
         this.applicationContext = applicationContext;
+    }
+
+    /**
+     * Before the {@code RefreshScope} of Spring Cloud ({@code LOWEST_PRECEDENCE - 100}): it replaces the scoped proxies
+     * registered so far by ones that make a refresh wait for the calls that are running. Apart from that, as late as possible.
+     */
+    @Override
+    public int getOrder() {
+        return Ordered.LOWEST_PRECEDENCE - 200;
     }
 
     @Override

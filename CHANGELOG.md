@@ -2,7 +2,25 @@
 
 ## Unreleased
 
+**Before upgrading:**
+- In strict mode, static resources are served even if no business matches. Strict mode is no access control: files that not everybody may read need protection of their own, even if a request without a business could not reach them until now.
+
+### Changed
+- Admin: `easy-extension.admin.path=/` fails the startup. Neither the UI nor the API worked there, and the admin took over `/` of the application.
+- Starter: a `WARN` at startup if the `MatcherParamResolver` bean returns a type that one of the businesses can never match on (`MatcherParamResolver<Long>` next to `Matcher<String>`). No request can be bound then: each fails with a `ClassCastException`, which does not name the cause.
+- Starter: the error for `@ExtensionInject` on a field of an unsupported type (`Set<X>`, ...) names the alternatives.
+- Starter: the packages are scanned before the `BeanDefinitionRegistryPostProcessor`s that have no order, no longer among them (`ExtensionScannerConfigurer` is `Ordered`). This only matters to a processor that registers a bean under the name of a scanned class to replace it: use a `@Bean` method for that.
+- Core: if an implementation calls the extension point it implements through the injected `X`, the resulting `StackOverflowError` has a message that says so and how to build on another implementation. The original error is its cause.
+
+### Deprecated
+- Starter: `@ExtensionInject` on a parameter that is neither an extension point nor a `List` of one (`Set<X>`, `X[]`, a class). The annotation is ignored there and Spring injects the beans of the type, whatever the business is. This is logged as a `WARN` now, and will fail the startup in 6.0, as it does for fields. `Optional<X>` and `ObjectProvider<X>` parameters stay supported.
+
 ### Fixed
+- Starter: static resources, unknown addresses (404) and view controllers that only forward or redirect answered 500 in strict mode if no business matched. No controller of the application runs for them, so they are now answered without a binding. If a business matches, the request is bound as before; an exception of the `MatcherParamResolver` and several matching businesses are still errors. Interceptors of the application that run for such requests cannot rely on a binding: an extension point they call without one fails with `NO_BINDING`.
+- Starter: `@Ability`, `@Business` and `@DefaultImplementation` classes in a scope with a proxy (`@RefreshScope` of Spring Cloud, `@RequestScope`, ...) failed the startup with a `ClassCastException`. Every call now reaches the current instance of the scope, and a refresh of Spring Cloud waits for the calls that are running, as it does for other beans. A `@Bean` method with `@DefaultImplementation` and such a scope did start, but the instance created at startup answered forever.
+- Starter: a `@Business` or `@Ability` class that Spring itself subclasses, e.g. because it has a `@Lookup` method, failed the startup.
+- Starter: the filter that drops leftover bindings (`easy-extension.enable-session-auto-cleanup`) also runs for async dispatches, which end on a thread of their own.
+- Admin: comments were shown with their closing `*/` when it is on the last line of the text, as in `/** Freight. */`.
 - Starter: a CORS preflight request answered 500 in strict mode when the business is identified by a request header, so browsers blocked the actual request. A preflight only announces the headers, it carries no values. `ExtensionSessionInterceptor` no longer binds preflight requests, also not in non-strict mode; the actual request is bound as before. Interceptors of the application that run for a preflight cannot rely on a binding.
 - Core: methods an extension point inherits from a package-private interface failed with an `UndeclaredThrowableException` (`IllegalAccessException`) when called through the proxy, or through the automatic no-op default.
 - Admin: `easy-extension.admin.path` with a trailing slash (`/ops/`) broke the UI and the API; without a leading slash (`ops`), `/ops/` redirected to a wrong address. `EasyExtensionAdminConfigurationProperties.getPath()` now returns the path with a leading and without a trailing slash.

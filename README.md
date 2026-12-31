@@ -189,9 +189,23 @@ MatcherParamResolver<OrderMatchParam> resolver() {
 
 有返回值又没有默认实现时,**启动就会报错**,不会静默返回 `null`。
 
+**在默认实现的基础上修改**:业务或能力不要注入自己实现的扩展点,那样拿到的就是自己,会无限递归。按类注入默认实现:
+
+```java
+@Business(code = "biz.retail")
+public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
+    @Autowired private DefaultFreight base;
+
+    public boolean match(String bizCode) { return "biz.retail".equals(bizCode); }
+    public BigDecimal calcFreight(OrderContext ctx) { return base.calcFreight(ctx).add(BigDecimal.ONE); }
+}
+```
+
+默认实现是 lambda 时没有自己的类,按 `@Bean` 方法名注入:`@Autowired @Qualifier("f") private FreightCalcExtension base;`。
+
 ### 严格模式
 
-默认情况下,**没有匹配任何业务的请求会报错**(`NO_BUSINESS_MATCHED`)。设置 `easy-extension.allow-unknown-business=true` 后,无匹配时所有扩展点走默认实现。
+默认情况下,**没有匹配任何业务的请求会报错**(`NO_BUSINESS_MATCHED`);静态资源、404 和只做跳转的请求不需要业务,不受影响。设置 `easy-extension.allow-unknown-business=true` 后,无匹配时所有扩展点走默认实现。
 
 **多个业务同时匹配,任何模式下都报错**(`MULTIPLE_BUSINESSES_MATCHED`):每个业务的 `match` 只认领属于自己的请求,重叠说明 `match` 写得有问题,框架不会替你挑一个。
 
@@ -296,7 +310,7 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 | `easy-extension.enable-session-auto-cleanup` | `true` | 请求结束兜底清理线程上残留的绑定 |
 | `easy-extension.matcher-param-type` | 自动推导 | 显式指定匹配参数类型 |
 | `easy-extension.admin.enable` | `true` | 管理后台开关(引入 admin 依赖后) |
-| `easy-extension.admin.path` | `/easy-extension-admin` | 管理后台访问路径 |
+| `easy-extension.admin.path` | `/easy-extension-admin` | 管理后台访问路径,不能是根路径 `/` |
 | `easy-extension.admin.auth.basic.username` / `password` | 空 | 配置后启用 Basic 认证；两者须同时配置，只配一个会启动失败 |
 | `easy-extension.admin.allowed-origins` | 空 | 允许跨域调用后台 API 的来源;为空时后台不添加跨域规则(应用自己的全局规则仍然有效);后台页面与 API 同源,不需要配置 |
 | `easy-extension.admin.extension-point-order` | 空 | 扩展点在后台的展示顺序 |

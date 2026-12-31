@@ -12,6 +12,7 @@ public class EasyExtensionConfigurationProperties {
     /**
      * 是否允许未知业务，当没有业务身份可以匹配时，如果不允许未知业务则请求报错，如果允许，则扩展点会走默认实现兜底
      * whether to allow unknown business. when there is no business to match, if not allowed, the request will report an error. If allowed, only default implementations answer.
+     * 静态资源、404 和只做跳转的请求不需要业务，不受此开关影响。Static resources, unknown addresses and mere redirects need no business in either case.
      * 多个业务同时匹配与此开关无关，始终报错。Several matching businesses is an error regardless of this flag.
      */
     private boolean allowUnknownBusiness = false;

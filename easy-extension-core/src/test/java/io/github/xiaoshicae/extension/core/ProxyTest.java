@@ -4,6 +4,7 @@ import io.github.xiaoshicae.extension.core.Fixtures.*;
 import io.github.xiaoshicae.extension.core.annotation.Business;
 import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.core.annotation.DefaultImplementation;
+import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
 import io.github.xiaoshicae.extension.core.exception.ResolutionException;
 import io.github.xiaoshicae.extension.core.exception.ResolutionException.Reason;
 import io.github.xiaoshicae.extension.core.interfaces.Matcher;
@@ -157,6 +158,104 @@ public class ProxyTest {
             assertEquals(all.size(), all.subList(0, all.size()).size());
             assertEquals(all.size(), all.toArray().length);
             assertTrue(all.containsAll(List.of(first)));
+        }
+    }
+
+    // ---- implementations that call extension points
+
+    @ExtensionPoint
+    public interface Fee {
+        /** Calls itself {@code depth} times through the proxy, forever if negative. */
+        int fee(int depth);
+    }
+
+    @DefaultImplementation
+    public static class DefaultFee implements Fee {
+        Fee next;
+        int swallowed;
+
+        @Override
+        public int fee(int depth) {
+            if (depth == 0) {
+                return 0;
+            }
+            try {
+                return 1 + next.fee(depth - 1);
+            } catch (Exception e) {
+                swallowed++;
+                return -1000;
+            }
+        }
+    }
+
+    private static ExtensionContext<Param> withFee(DefaultFee implementation) {
+        ExtensionContext<Param> context = Fixtures.base().extensionPoint(Fee.class)
+                .defaultImplementation(DefaultImplementationDefinition.of(implementation)).strict(false).build();
+        implementation.next = context.proxy(Fee.class);
+        return context;
+    }
+
+    @Test
+    public void testAnImplementationThatEndlesslyCallsItselfIsExplained() {
+        DefaultFee implementation = new DefaultFee();
+        withFee(implementation).runWith(Param.of("nobody"), () -> {
+            for (int i = 0; i < 3; i++) { // a failure must not count for the calls after it
+                StackOverflowError e = assertThrows(StackOverflowError.class, () -> implementation.next.fee(-1));
+                assertEquals("nested calls of extension points, among them fee() of [" + Fee.class.getName() + "] answered by ["
+                        + DefaultFee.class.getName() + "]: an implementation that calls the extension point it implements, directly or "
+                        + "through others, gets itself back. To build on another implementation, inject that one by its class, or by bean "
+                        + "name if it is a lambda", e.getMessage());
+                assertInstanceOf(StackOverflowError.class, e.getCause(), "the stack trace that shows the recursion");
+                assertNull(e.getCause().getCause(), "explained once");
+                assertEquals(3, implementation.next.fee(3));
+            }
+        });
+        assertEquals(0, implementation.swallowed, "no catch (Exception e) turns it into a result");
+    }
+
+    @Test
+    public void testARecursionThatEndsMayBeDeep() {
+        DefaultFee implementation = new DefaultFee();
+        withFee(implementation).runWith(Param.of("nobody"), () -> assertEquals(200, implementation.next.fee(200)));
+    }
+
+    /** The innermost implementation overflows the stack by itself. */
+    public static class BrokenFee extends DefaultFee {
+        @Override
+        public int fee(int depth) {
+            return depth == 0 ? endless(1) : super.fee(depth);
+        }
+
+        private static int endless(int depth) {
+            return 1 + endless(depth + 1);
+        }
+    }
+
+    @Test
+    public void testAnOverflowWithinAnImplementationIsLeftAlone() {
+        BrokenFee implementation = new BrokenFee();
+        withFee(implementation).runWith(Param.of("nobody"), () -> {
+            for (int calls : new int[]{0, 3, 4, 5, 20}) { // however many calls through the proxy lead to it
+                StackOverflowError e = assertThrows(StackOverflowError.class, () -> implementation.next.fee(calls));
+                assertNull(e.getMessage(), "nested calls: " + calls);
+                assertNull(e.getCause());
+            }
+        });
+    }
+
+    @Test
+    public void testCallsThatFailDoNotCountAsNested() {
+        Risky risky = context.proxy(Risky.class);
+        try (Binding ignored = context.bind(Param.of("risky"))) {
+            for (int i = 0; i < 1000; i++) {
+                assertEquals("boom", assertThrows(IllegalStateException.class, risky::run).getMessage());
+            }
+        }
+        for (int i = 0; i < 1000; i++) { // not even without a binding
+            assertEquals(Reason.NO_BINDING, assertThrows(ResolutionException.class, risky::run).reason());
+        }
+        try (Binding ignored = context.bind(Param.of("retail"))) {
+            assertEquals("default", risky.run());
         }
     }
 

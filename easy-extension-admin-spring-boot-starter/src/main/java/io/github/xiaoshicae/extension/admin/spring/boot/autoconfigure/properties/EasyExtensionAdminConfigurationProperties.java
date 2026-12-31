@@ -13,8 +13,8 @@ public class EasyExtensionAdminConfigurationProperties {
     private Boolean enable = true;
 
     /**
-     * 管理后台访问的path
-     * path of admin
+     * 管理后台访问的path，不能是根路径 /
+     * path of admin, must not be the root /
      */
     // a literal, not Consts.DEFAULT_ROOT_PATH: the generated configuration metadata only picks up literals
     private String path = "/easy-extension-admin";
@@ -67,7 +67,11 @@ public class EasyExtensionAdminConfigurationProperties {
             throw new IllegalArgumentException("Admin path must not be null or blank");
         }
         // "ops", "/ops" and "/ops/" are the same path; EasyExtensionAdminAPI does this for its mapping, too
-        this.path = (path.startsWith("/") ? path : "/" + path).replaceAll("(?<=.)/+$", "");
+        String normalized = (path.startsWith("/") ? path : "/" + path).replaceAll("(?<=.)/+$", "");
+        if (normalized.equals("/")) {
+            throw new IllegalArgumentException("Admin path must not be the root of the application, use e.g. /easy-extension-admin");
+        }
+        this.path = normalized;
     }
 
     public String getDocUrl() {

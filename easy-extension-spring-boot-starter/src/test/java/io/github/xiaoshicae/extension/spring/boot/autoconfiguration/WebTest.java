@@ -2,6 +2,7 @@ package io.github.xiaoshicae.extension.spring.boot.autoconfiguration;
 
 import io.github.xiaoshicae.extension.core.Binding;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
+import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.exception.ResolutionException;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.EasyExtensionWebAutoConfiguration;
@@ -22,6 +23,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.ParameterizableViewController;
+import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
+import org.springframework.web.servlet.view.RedirectView;
+
+import java.util.EnumSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,6 +41,10 @@ public class WebTest {
             .extensionPoint(Pay.class, Ship.class)
             .defaultImplementation(new DefaultPay()).defaultImplementation(new DefaultShip())
             .ability(new FastShipAbility()).business(new RetailBusiness()).strict(false).build();
+    private final ExtensionContext<Param> strict = ExtensionContext.<Param>builder()
+            .extensionPoint(Pay.class, Ship.class)
+            .defaultImplementation(new DefaultPay()).defaultImplementation(new DefaultShip())
+            .ability(new FastShipAbility()).business(new RetailBusiness()).build();
     private final MatcherParamResolver<Param> resolver = request -> new Param(request.getHeader("X-Tenant"));
     private final ExtensionSessionInterceptor<Param> interceptor = new ExtensionSessionInterceptor<>(context, resolver);
     private final MockHttpServletResponse response = new MockHttpServletResponse();
@@ -103,10 +114,6 @@ public class WebTest {
 
     @Test
     public void testTheErrorDispatchIsNeverBound() {
-        ExtensionContext<Param> strict = ExtensionContext.<Param>builder()
-                .extensionPoint(Pay.class, Ship.class)
-                .defaultImplementation(new DefaultPay()).defaultImplementation(new DefaultShip())
-                .ability(new FastShipAbility()).business(new RetailBusiness()).build();
         ExtensionSessionInterceptor<Param> interceptor = new ExtensionSessionInterceptor<>(strict, resolver);
         MockHttpServletRequest error = request("nobody");
         error.setDispatcherType(DispatcherType.ERROR);
@@ -115,6 +122,67 @@ public class WebTest {
         assertTrue(interceptor.preHandle(error, response, new Object()));
         interceptor.afterCompletion(error, response, new Object(), null);
         assertEquals(ResolutionException.Reason.NO_BINDING, assertThrows(ResolutionException.class, strict::current).reason());
+    }
+
+    @Test
+    public void testAStaticResourceInsideABoundRequestLeavesItsBindingAlone() {
+        ExtensionSessionInterceptor<Param> interceptor = new ExtensionSessionInterceptor<>(strict,
+                request -> new Param(request.getDispatcherType() == DispatcherType.INCLUDE ? null : request.getHeader("X-Tenant")));
+        MockHttpServletRequest request = request("retail");
+        Object resources = new ResourceHttpRequestHandler();
+
+        interceptor.preHandle(request, response, new Object());
+        request.setDispatcherType(DispatcherType.INCLUDE);
+        assertTrue(interceptor.preHandle(request, response, resources));
+        assertEquals("retail-pay", strict.first(Pay.class).pay());
+        interceptor.afterCompletion(request, response, resources, null);
+        request.setDispatcherType(DispatcherType.REQUEST);
+
+        assertEquals("retail-pay", strict.first(Pay.class).pay(), "completing the include must not end the outer binding");
+        interceptor.afterCompletion(request, response, new Object(), null);
+        assertFalse(strict.isBound());
+    }
+
+    private static ParameterizableViewController viewController(String viewName) {
+        ParameterizableViewController controller = new ParameterizableViewController();
+        controller.setViewName(viewName);
+        return controller;
+    }
+
+    @Test
+    public void testOnlyHandlersWithoutCodeOfTheApplicationNeedNoBusiness() {
+        ExtensionSessionInterceptor<Param> interceptor = new ExtensionSessionInterceptor<>(strict, resolver);
+        ParameterizableViewController redirect = new ParameterizableViewController();
+        redirect.setView(new RedirectView("/index.html"));
+        for (Object handler : List.of(new ResourceHttpRequestHandler(), viewController("forward:/index.html"),
+                viewController("redirect:/index.html"), redirect)) {
+            MockHttpServletRequest request = request("nobody");
+            assertTrue(interceptor.preHandle(request, response, handler), handler.toString());
+            assertFalse(strict.isBound());
+            interceptor.afterCompletion(request, response, handler, null);
+        }
+        // a template may use extension points
+        for (Object handler : List.of(new Object(), viewController("page"), new ParameterizableViewController())) {
+            assertEquals(ResolutionException.Reason.NO_BUSINESS_MATCHED, assertThrows(ResolutionException.class,
+                    () -> interceptor.preHandle(request("nobody"), response, handler), handler.toString()).reason());
+        }
+    }
+
+    @Test
+    public void testOtherFailuresAreErrorsForStaticResourcesToo() {
+        Object resources = new ResourceHttpRequestHandler();
+        ExtensionSessionInterceptor<Param> refusing = new ExtensionSessionInterceptor<>(strict, request -> {
+            throw new SecurityException("invalid token");
+        });
+        assertEquals("invalid token", assertThrows(SecurityException.class,
+                () -> refusing.preHandle(request("retail"), response, resources)).getMessage());
+
+        ExtensionContext<Param> ambiguous = ExtensionContext.<Param>builder().extensionPoint(Pay.class).defaultImplementation(new DefaultPay())
+                .business(BusinessDefinition.of("biz.a", param -> true, new Object()))
+                .business(BusinessDefinition.of("biz.b", param -> true, new Object())).build();
+        assertEquals(ResolutionException.Reason.MULTIPLE_BUSINESSES_MATCHED, assertThrows(ResolutionException.class,
+                () -> new ExtensionSessionInterceptor<>(ambiguous, resolver).preHandle(request("x"), response, resources)).reason());
+        assertFalse(strict.isBound() || ambiguous.isBound());
     }
 
     @Test
@@ -134,6 +202,13 @@ public class WebTest {
             throw new ServletException("handler failed");
         }));
         assertNothingBound();
+    }
+
+    @Test
+    public void testTheFilterAlsoRunsForAsyncDispatches() {
+        // the work of an async request ends in a dispatch on a thread of its own
+        webRunner.run(ctx -> assertEquals(EnumSet.of(DispatcherType.REQUEST, DispatcherType.ASYNC),
+                ctx.getBean(FilterRegistrationBean.class).determineDispatcherTypes()));
     }
 
     // ---- auto-configuration

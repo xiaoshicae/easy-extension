@@ -87,7 +87,8 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
     }
 
     private Object findProxy(String beanName, Field field) {
-        ExtensionInjectTarget target = ExtensionInjectTarget.of(ResolvableType.forField(field));
+        ResolvableType type = ResolvableType.forField(field);
+        ExtensionInjectTarget target = ExtensionInjectTarget.of(type);
         if (target == null) {
             throw new BeanCreationException(String.format(
                     "@ExtensionInject on field [%s] of class [%s] requires a generic type parameter, e.g., List<MyExtension>",
@@ -96,7 +97,8 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
         Object proxy = target.findProxy(beanFactory);
         if (proxy == null) {
             throw new BeanCreationException(beanName, String.format("field [%s] of class [%s]: %s",
-                    field.getName(), field.getDeclaringClass().getName(), target.notScannedMessage()));
+                    field.getName(), field.getDeclaringClass().getName(),
+                    target.isExtensionPoint() ? target.notScannedMessage() : ExtensionInjectTarget.unsupportedMessage(type)));
         }
         return proxy;
     }

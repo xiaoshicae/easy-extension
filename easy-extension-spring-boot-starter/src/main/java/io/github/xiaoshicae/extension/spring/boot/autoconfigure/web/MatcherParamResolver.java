@@ -4,7 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Derives the request parameter that businesses and abilities match on from the HTTP request. Declare one as a bean
- * and every MVC request is resolved and bound to its thread automatically, and unbound when it completes.
+ * and MVC requests are resolved and bound to their thread automatically, and unbound when they complete
+ * ({@link ExtensionSessionInterceptor} lists the exceptions).
  * <p>
  * It returns the type {@code T} that the matchers accept. When a business is identified by its code alone, {@code T}
  * can be the code itself: a {@code MatcherParamResolver<String>} reading a header, and every business matches its own

@@ -12,12 +12,15 @@ import io.github.xiaoshicae.extension.core.definition.AbilityDefinition;
 import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.scanner.ExtensionPointHolder;
+import org.springframework.aop.scope.ScopedProxyUtils;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.util.ClassUtils;
 
 import java.lang.annotation.Annotation;
-import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
@@ -79,12 +82,29 @@ public class DeferredExtensionContext<T> implements ExtensionContext<T>, SmartIn
     /**
      * Hands every bean carrying the annotation to the consumer together with its user class: for a Spring proxy
      * (AOP, CGLIB) the class behind it, which is where the annotations and implemented interfaces are read from.
+     * A scoped bean ({@code @RefreshScope}, ...) consists of a proxy and its current target: only the proxy counts, it
+     * finds the target of the moment on every call.
      */
     private void forEachAnnotated(Class<? extends Annotation> annotation, BiConsumer<Object, Class<?>> consumer) {
-        for (Map.Entry<String, Object> entry : beanFactory.getBeansWithAnnotation(annotation).entrySet()) {
-            Object bean = entry.getValue();
-            consumer.accept(bean, AopUtils.getTargetClass(bean));
+        Set<String> names = new LinkedHashSet<>();
+        for (String name : beanFactory.getBeanNamesForAnnotation(annotation)) {
+            // with a proxy of the interfaces only the target carries the annotation
+            names.add(ScopedProxyUtils.isScopedTarget(name) ? ScopedProxyUtils.getOriginalBeanName(name) : name);
         }
+        for (String name : names) {
+            Object bean = beanFactory.getBean(name);
+            if (!isNullBean(bean)) {
+                consumer.accept(bean, ClassUtils.getUserClass(AopUtils.getTargetClass(bean)));
+            }
+        }
+    }
+
+    /**
+     * What a {@code @Bean} method that returned {@code null} becomes: an object of Spring that equals {@code null}. Beans of
+     * the application are not asked, their {@code equals} may not expect it.
+     */
+    private static boolean isNullBean(Object bean) {
+        return bean.getClass().getPackageName().startsWith("org.springframework.") && bean.equals(null);
     }
 
     private ExtensionContext<T> delegate() {

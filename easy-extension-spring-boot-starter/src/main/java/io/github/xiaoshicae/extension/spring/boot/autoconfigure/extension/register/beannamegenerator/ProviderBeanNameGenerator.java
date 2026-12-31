@@ -15,9 +15,12 @@ public class ProviderBeanNameGenerator extends AnnotationBeanNameGenerator {
     protected String buildDefaultBeanName(BeanDefinition definition, BeanDefinitionRegistry registry) {
         String shortName = super.buildDefaultBeanName(definition, registry);
         // a bean the application declared under that name is meant to replace the scanned one: leave that to Spring
-        boolean taken = registry.containsBeanDefinition(shortName)
-                && registry.getBeanDefinition(shortName) instanceof ScannedGenericBeanDefinition
-                && !definition.getBeanClassName().equals(registry.getBeanDefinition(shortName).getBeanClassName());
+        BeanDefinition existing = registry.containsBeanDefinition(shortName) ? registry.getBeanDefinition(shortName) : null;
+        if (existing != null && existing.getOriginatingBeanDefinition() != null) {
+            existing = existing.getOriginatingBeanDefinition(); // of a scoped bean, whose name belongs to its proxy
+        }
+        boolean taken = existing instanceof ScannedGenericBeanDefinition
+                && !definition.getBeanClassName().equals(existing.getBeanClassName());
         return taken ? definition.getBeanClassName() : shortName;
     }
 }

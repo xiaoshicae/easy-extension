@@ -1,5 +1,9 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfiguration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.github.xiaoshicae.extension.core.Binding;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
@@ -11,11 +15,15 @@ import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Doma
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.DomainConfig;
 import io.github.xiaoshicae.extension.spring.boot.minimalfixture.MinimalConfig;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Scope;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,6 +79,62 @@ public class ExtensionInjectParameterTest {
         runner.withUserConfiguration(CollectionConsumer.class).run(context -> {
             assertNull(context.getStartupFailure());
             assertTrue(context.getBean(CollectionConsumer.class).set.contains(context.getBean(RetailBusiness.class)));
+        });
+    }
+
+    /** Neither an extension point nor a List of one, and one parameter that is. */
+    @Scope("prototype")
+    public static class UnsupportedConsumer {
+        final Object[] injected;
+
+        public UnsupportedConsumer(@ExtensionInject Set<Pay> set, @ExtensionInject Pay[] array, @ExtensionInject RetailBusiness noExtensionPoint,
+                                   @ExtensionInject Pay supported, @ExtensionInject Optional<Pay> optional, @ExtensionInject ObjectProvider<Pay> provider) {
+            injected = new Object[]{set, array, noExtensionPoint, supported, optional.orElseThrow(), provider.getObject()};
+        }
+    }
+
+    @Test
+    public void testAnIgnoredAnnotationIsReportedOncePerParameter() {
+        Logger logger = (Logger) LoggerFactory.getLogger("io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.postprocessor");
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            runner.withUserConfiguration(UnsupportedConsumer.class).run(context -> {
+                assertNull(context.getStartupFailure());
+                for (int i = 0; i < 3; i++) {
+                    Object[] injected = context.getBean(UnsupportedConsumer.class).injected;
+                    for (int proxy : new int[]{3, 4, 5}) {
+                        assertTrue(Proxy.isProxyClass(injected[proxy].getClass()), "parameter " + proxy);
+                    }
+                }
+            });
+        } finally {
+            logger.detachAppender(logs);
+        }
+        List<String> warnings = logs.list.stream().filter(event -> event.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(3, warnings.size(), warnings.toString());
+        List<String> types = List.of("java.util.Set<" + Pay.class.getName() + ">", Pay.class.getName() + "[]", RetailBusiness.class.getName());
+        for (int i = 0; i < 3; i++) {
+            assertTrue(warnings.get(i).contains("parameter " + i + " of public " + UnsupportedConsumer.class.getName() + "("), warnings.get(i));
+            assertTrue(warnings.get(i).contains("@ExtensionInject cannot inject [" + types.get(i) + "]: it takes an extension point X or a List<X>"),
+                    warnings.get(i));
+        }
+    }
+
+    public static class SetFieldConsumer {
+        @ExtensionInject
+        Set<Pay> set;
+    }
+
+    @Test
+    public void testAFieldOfAnUnsupportedTypeIsAnErrorThatNamesTheAlternatives() {
+        runner.withUserConfiguration(SetFieldConsumer.class).run(context -> {
+            Throwable failure = context.getStartupFailure();
+            assertNotNull(failure);
+            assertTrue(failure.getMessage().contains("field [set] of class [" + SetFieldConsumer.class.getName() + "]: @ExtensionInject cannot inject "
+                    + "[java.util.Set<" + Pay.class.getName() + ">]: it takes an extension point X or a List<X>. For the implementations that answer "
+                    + "the current request use List<X>; for all beans of the type remove @ExtensionInject."), failure.getMessage());
         });
     }
 
