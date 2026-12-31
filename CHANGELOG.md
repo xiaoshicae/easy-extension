@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.2.0 (2026-12-31)
 
 **Before upgrading:**
 - The admin is off by default, and its beans do not exist then. Set `easy-extension.admin.enable=true` where it is used. Without it, application code that injects `ExtensionInfoService`, `EasyExtensionAdminConfigurationProperties` or another bean of the admin fails the startup, unless it injects an `ObjectProvider` of it.
