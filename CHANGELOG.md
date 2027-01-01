@@ -1,5 +1,68 @@
 # Changelog
 
+## 5.3.0 (unreleased)
+
+**Before upgrading:**
+- If the admin takes its password from a variable, e.g. `password: "${ADMIN_PASSWORD}"`, that variable has to be set wherever the admin is on. The startup fails without it, see Security.
+- An extension point with type parameters that is autowired without `@ExtensionInject` (`@Autowired Price<Order>`) is now the proxy, which needs a binding, see Changed. None of its implementations may be `@Primary`: the proxy is, too, and the startup fails. `@Qualifier` still injects one particular implementation.
+- A `MatcherParamResolver` bean of another auto-configuration, e.g. in a shared library, is always found now. If it was not, the requests were not bound; they are now, and in strict mode an endpoint that needs no business answers with an error. Exclude its path with `easy-extension.session-exclude-path-patterns`.
+- Path patterns without a leading slash had no effect and have one now: extension points that are called below an excluded path fail with `NO_BINDING`.
+- Two rare cases that used to go unnoticed fail the startup: an `@ExtensionInject` field of type `T` in a generic superclass, where `T` is no extension point in the class of the bean; and with `spring.main.allow-bean-definition-overriding=true`, an extension point without a default implementation whose short name is also the name of a bean. See Fixed.
+- References to beans of the admin by name (`@Qualifier`, `@DependsOn`, `getBean`) need the new names, see Changed.
+- Behind a proxy that gives the admin another path, e.g. `/shop-admin` for `/easy-extension-admin`, the page opens at the address with a slash at the end (`/shop-admin/`).
+
+### Security
+- Admin: the username and the password of the built-in Basic authentication had no effect if they were not known yet when the auto-configuration was evaluated, and **the API, which returns source code, was open**. This concerns credentials that a post-processor loads, e.g. the client of a configuration center, or that come from a `PropertySourcesPlaceholderConfigurer`, and applications that are processed ahead of time by a build that does not know them. The only sign was the warning at startup that the admin has no authentication. They apply now whenever they arrive.
+- Admin: Spring Boot keeps a placeholder that has no value as it is. With `username: ops, password: "${ADMIN_PASSWORD}"` and no such variable, the password was the text `${ADMIN_PASSWORD}`, which everybody can guess who knows the documentation. This fails the startup now. A `${` that is meant literally needs a backslash in front of it.
+- Admin: an `AdminAuthenticationProvider` that throws an exception is a 401, and the exception is logged. It was a 500 before; the API was not reachable either way.
+
+### Changed
+- Errors say what to do about them. The messages got longer at the end, and only the one for a class that is registered twice as the default implementation begins differently. Match on `reason()`, not on the text:
+  - `NO_BUSINESS_MATCHED` for a request names its path and how to exclude it if it needs no business (`easy-extension.session-exclude-path-patterns`).
+  - `NO_BINDING` mentions the paths that are left out of the binding.
+  - `MULTIPLE_BUSINESSES_MATCHED` says to narrow the `match` methods, and to compare a business code the param already carries first.
+  - A code that is used twice names both classes, or the one class that uses it twice, e.g. because it is scanned and declared as a bean. So does a second default implementation of an extension point.
+  - An ability that is mounted or required but not registered: register it, or add its package to the scan.
+- Core: the startup log lists the codes of the businesses. A business in a package that is not scanned is no error, this is where it shows.
+- Core: a `WARN` at startup for a method of an extension point that returns or throws a type that is not public. A call through an injected extension point fails with an `IllegalAccessError` there, for an exception only once it is thrown.
+- Starter: an async request (`Callable`, `DeferredResult`, ...) keeps the business and the abilities it started with. The async dispatch used to ask the `MatcherParamResolver` and all `match` methods again, and could come to another result, e.g. because the order had been changed in between.
+- Starter: an extension point with type parameters behaves like any other when it is autowired without `@ExtensionInject`: a single `Price<Order>` is the proxy. Spring used to prefer a bean that declares exactly this type. With one such business, it answered for all the others; with several, Spring took the one that is `@Primary` or has the name of the field, or failed the startup. `List`, `Map` and arrays still contain the beans. A class that implements the extension point itself still gets the bean that Spring prefers: it builds on another implementation, and the proxy could lead back to it.
+- Starter: a `WARN` at startup in three cases that used to go unnoticed: the application extends `WebMvcConfigurationSupport`, so Spring MVC does not ask for the interceptor that binds the requests; a scanned class is not registered because another bean has its name; and a class with `@Business` or `@Ability` answers for all the others, because it inherits `@DefaultImplementation`, e.g. from an abstract class, and nothing else is the default.
+- Starter: `easy-extension.enable-session-auto-cleanup` accepts every spelling of a boolean. `on`, `yes` and `1` used to turn the clean-up off.
+- Admin: the JSON of the API does not depend on the settings of the application any more (naming strategy, leaving out empty fields, a `ResponseBodyAdvice` that wraps every answer). The page could not read it then.
+- Admin: the beans are named `easyExtensionAdminSourceCodeReader`, `easyExtensionAdminMetadataJsonReader` and `easyExtensionAdminExtensionInfoService`, so that an application may have beans named `sourceCodeReader`, `metadataJsonReader` and `extensionInfoService`. Injection by type is not affected.
+- Admin: a `WARN` at startup if the application adds a path prefix to all controllers, because the page does not find its API then. The prefix stays, as the application may protect what is below it; the package `io.github.xiaoshicae.extension.admin` has to be left out of the predicate.
+- Annotation processor: the entries of `metadata.json` are sorted by class name, and a class with two of the annotations has one entry, so the file no longer depends on the order in which the sources are compiled.
+
+### Deprecated
+- Admin: `EasyExtensionAdminAutoConfiguration.easyExtensionAdminAuthenticationInterceptor(List)` is no longer the method that creates the bean of this name.
+
+### Fixed
+- Starter: a business or an ability that extends the default implementation to change one of its methods failed the startup, and so did an ability that extends a business. Spring also finds the annotation of the superclass, so the class was taken for both. Now a class is what its own annotation says. If what it inherits has no other default implementation, either the error names the extension point, or a `WARN` says that the class answers for all the others, see Changed.
+- Starter: an application that was processed ahead of time (AOT) did not start, because the packages were scanned a second time. The admin works in such an application, too. Native images were not tested.
+- Starter: `@ExtensionInject` on a `final` field wrote the field again after the constructor had set the same value. JDK 26 and later warn about writing final fields, and will refuse it one day. With `@RequiredArgsConstructor` of Lombok, `List<X>` fields also need `lombok.copyableAnnotations += io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject` in `lombok.config`: without it the constructor receives another list, which has to be replaced. Lombok copies the annotation to getters as well, where it is not allowed: such a class cannot have `@Getter`, `@Data` or `@Value`.
+- Starter: an `@ExtensionInject` field stayed `null` in beans that Spring creates early, e.g. an `Advisor`, a `BeanPostProcessor` or what these depend on.
+- Starter: an `@ExtensionInject` field in a generic superclass (`T point`, `List<T> points`) failed the startup, although the class of the bean says what `T` is. A field of type `T extends X` was always `X`; it now follows the class of the bean as well, and if `T` is no extension point there, the startup fails.
+- Starter: an application deployed as a WAR in strict mode answered a request without a business with the error page of the server and its stack trace instead of its own, and with 500 even for an unknown address (404): no business matched the request for the error page either. As with an embedded server, the error page is not bound any more: one that calls an extension point has to bind by itself, e.g. with `runWith`.
+- Starter: a `MatcherParamResolver` bean of another auto-configuration was not always found, depending on the names of the two.
+- Starter: a path pattern without a leading slash (`api/**`) in `easy-extension.session-include-path-patterns` or `session-exclude-path-patterns` matched nothing.
+- Starter: a placeholder in `@ExtensionScan` may stand for several packages, separated by commas.
+- Starter: an extension point whose short name is also the name of a bean failed the startup. With `spring.main.allow-bean-definition-overriding=true`, it was left out without notice. Now it is registered, so it needs a default implementation like any other, and plain injection gives the proxy instead of that bean.
+- Starter: qualifier types that a `CustomAutowireConfigurer` adds were lost.
+- Core: `Resolution.explain` gave the default implementation the position of an ability if other abilities had been skipped.
+- Core: the explanation of a `StackOverflowError` blamed the extension points if the application recursed by itself after it had called some of them.
+- Core: `ability(definition)` and `business(definition)` of the builder accept a definition whose matcher is declared for a supertype of the param, e.g. `Object`. It was taken for an annotated object.
+- Core: blank codes in `AbilityDefinition.requires` and `excludes` are refused with a message that says so.
+- Admin: a username may contain a colon, and a realm any characters. With a realm in Chinese, for example, the browser did not ask for the credentials.
+- Admin: the page opens whatever comes before its address: a prefix that a proxy takes off or replaces, a servlet path, or an address of the application that forwards to it. It also opens in an application that extends `WebMvcConfigurationSupport`.
+- Admin: the code shown for a default implementation was empty or the wrong one for a lambda, for a source with syntax of Java 22 and later, and for nested classes that share their simple name within a file.
+- Admin: one class that is too deeply nested for the parser, e.g. generated code, made all lists answer 500.
+- Admin: the first request took seconds if one class is the default implementation of many extension points: its source was parsed once for each of them.
+- Admin: if a class is on the classpath twice, the source of the one that is loaded is shown.
+- Admin: a class whose source is not available is shown by its declarations, which included what the compiler had added: bridge methods and the bodies of lambdas. They are left out now.
+- Annotation processor: `metadata.json` is UTF-8 whatever the encoding of the sources is. With `-encoding GBK`, for example, the admin could not read it. Such a project needs one clean build after upgrading, because an incremental one keeps the unreadable entries.
+- Annotation processor: a compiler without the classes of javac, a damaged `metadata.json` of an earlier build, and several named modules in one run of javac no longer fail the build. In the last case the file is not written, with a warning.
+
 ## 5.2.0 (2026-12-31)
 
 **Before upgrading:**
@@ -146,3 +209,7 @@
 - Named scopes (`initScopedSession`) and runtime (dynamic) registration.
 - `@ExtensionPointDefaultImplementation`, `@MatcherParam`, `easy-extension.enable-log` (use the `Resolver` logger at DEBUG).
 - Java 17 support: 4.0 needs JDK 21.
+
+---
+
+<sub>CHANGELOG.md · versions up to 5.3.0 · January 2027</sub>

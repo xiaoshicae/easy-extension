@@ -118,6 +118,8 @@ public class OrderController {
 
 `@ExtensionInject` 可以放在字段、构造器参数、方法参数上。注入 `List<X>` 得到所有生效的实现,按优先级排列,**最后一个总是默认实现**。
 
+用 Lombok 的 `@RequiredArgsConstructor` 时,在 `lombok.config` 里加一行 `lombok.copyableAnnotations += io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject`,让构造器参数也带上字段的注解。不加的话,`List<X>` 字段在 JDK 26 及以上会有警告。Lombok 会把注解同样复制到 getter 上,而 `@ExtensionInject` 不能放在方法上,所以有这种字段的类不能再用 `@Getter`、`@Data` 或 `@Value`,否则编译报错。
+
 到这里已经能用了,下面的内容按需再看。
 
 **不是每个接口都要走扩展点?** 用 `easy-extension.session-include-path-patterns`(只绑定这些)和 `session-exclude-path-patterns`(这些不绑定)圈定范围。范围外的接口不调用 resolver,也不要求带身份;范围内的接口,没匹配到业务默认会报错,所以不用扩展点的接口(健康检查、普通查询)请排除。启动日志会写明生效的范围(`HTTP binding is on: ...`)。
@@ -333,12 +335,14 @@ logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 easy-extension:
   admin:
     enable: true
-    auth.basic: { username: ops, password: "${ADMIN_PASSWORD}" }
+    auth.basic: { username: ops, password: "${ADMIN_PASSWORD}" }   # 5.3.0 起,没有设置这个变量时启动失败
 ```
 
-默认访问 `/easy-extension-admin`。
+默认访问 `/easy-extension-admin`。反向代理把这段路径改成别的名字时(例如对外是 `/shop-admin`),用末尾带斜杠的地址打开:`/shop-admin/`。
 
 ![管理后台](/doc/admin-extension.png)
+
+部署后的应用里没有源文件,后台只能显示方法签名。要看到源码和注释,在定义扩展点、能力、业务的模块里加上注解处理器 `easy-extension-annotation-processor`,见 [Wiki](https://github.com/xiaoshicae/easy-extension/wiki/管理后台#源码展示)。编译参数里有 `-Xlint:all -Werror` 时,改成 `-Xlint:all,-processing`,否则 javac 会因为没有处理器认领注解而报错。
 
 > **安全提示**:管理后台会展示扩展点、能力、业务的**源码**。启用后**不配置认证就不做任何校验**(启动时会打印 `WARN`),在外部可以访问到的环境里启用时,请配置 `easy-extension.admin.auth.basic`,或注册自己的 `AdminAuthenticationProvider` 接入 Spring Security。
 
