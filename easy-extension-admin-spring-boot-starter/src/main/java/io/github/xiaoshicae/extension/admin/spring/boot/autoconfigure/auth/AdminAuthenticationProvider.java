@@ -9,27 +9,14 @@ import jakarta.servlet.http.HttpServletRequest;
  * Register your implementation as a Spring bean and it will be automatically picked up.
  * </p>
  *
- * <p>Example: Basic Auth Authentication</p>
+ * <p>Example: everyone in a role of the application, which Spring Security also answers through the request</p>
  * <pre>{@code
  * @Bean
- * public AdminAuthenticationProvider basicAuthProvider() {
- *     return new AdminAuthenticationProvider() {
- *         @Override
- *         public boolean authenticate(HttpServletRequest request) {
- *             String authHeader = request.getHeader("Authorization");
- *             if (authHeader == null || !authHeader.startsWith("Basic ")) {
- *                 return false;
- *             }
- *             String credentials = new String(Base64.getDecoder()
- *                 .decode(authHeader.substring(6)));
- *             String[] parts = credentials.split(":", 2);
- *             return parts.length == 2
- *                 && "admin".equals(parts[0])
- *                 && "secret".equals(parts[1]);
- *         }
- *     };
+ * AdminAuthenticationProvider adminAuthentication() {
+ *     return request -> request.isUserInRole("OPS");
  * }
  * }</pre>
+ * <p>For HTTP Basic with one username and password, {@code easy-extension.admin.auth.basic} is enough.</p>
  */
 public interface AdminAuthenticationProvider {
 
@@ -37,7 +24,7 @@ public interface AdminAuthenticationProvider {
      * Check if the incoming request is authenticated.
      *
      * @param request the current HTTP request
-     * @return true if authenticated, false otherwise (will result in 401 response)
+     * @return true if authenticated, false otherwise (will result in 401 response, like an exception)
      */
     boolean authenticate(HttpServletRequest request);
 

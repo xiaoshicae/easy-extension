@@ -49,6 +49,10 @@ final class ClassInfoResolver {
     }
 
     private ClassInfo compute(Class<?> clazz) {
+        if (clazz.isHidden() || clazz.isAnonymousClass()) {
+            // a lambda, say: the source file is that of the class around it, which may be a whole configuration
+            return info(clazz, ClassUtils.classInfoToString(clazz), methodSummary(clazz));
+        }
         MetadataEntry metadata = metadataReader.findByQualifiedName(clazz.getCanonicalName());
         String javadoc = metadata == null ? "" : metadata.getJavadoc();
 
@@ -72,11 +76,16 @@ final class ClassInfoResolver {
     }
 
     private static ClassInfo info(Class<?> clazz, String source, String comment) {
-        return new ClassInfo(clazz.getSimpleName(), clazz.getName(), source, comment);
+        return new ClassInfo(ClassUtils.displayName(clazz), clazz.getName(), source, comment);
     }
 
     private static ClassInfoResult parse(String source, Class<?> clazz) {
-        return ClassUtils.parseClassInfo(source, clazz.getSimpleName());
+        return ClassUtils.parseClassInfo(source, nameInSource(clazz));
+    }
+
+    /** In full, because simple names may repeat within a file; a class declared in a method has only the simple one. */
+    static String nameInSource(Class<?> clazz) {
+        return clazz.getCanonicalName() != null ? clazz.getCanonicalName() : clazz.getSimpleName();
     }
 
     private static String commentOf(ClassInfoResult parsed) {

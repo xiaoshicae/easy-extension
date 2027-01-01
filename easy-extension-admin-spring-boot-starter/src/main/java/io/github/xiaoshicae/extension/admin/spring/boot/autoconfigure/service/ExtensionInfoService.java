@@ -12,6 +12,7 @@ import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.Class
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.MetadataJsonReader;
 import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.SourceCodeReader;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
+import io.github.xiaoshicae.extension.core.catalog.DefaultImplementationInfo;
 import io.github.xiaoshicae.extension.core.catalog.ExtensionCatalog;
 import io.github.xiaoshicae.extension.core.catalog.MountInfo;
 import org.slf4j.Logger;
@@ -21,7 +22,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -104,20 +107,25 @@ public class ExtensionInfoService {
 
     private List<ExtensionPointInfo> extensionPoints(ExtensionCatalog catalog) {
         List<String> order = properties.getExtensionPointOrder() == null ? List.of() : properties.getExtensionPointOrder();
+        Map<Class<?>, String> defaultImplCodes = defaultImplCodes(catalog);
         return catalog.extensionPoints().stream()
-                .map(point -> new ExtensionPointInfo(classInfos.resolve(point.type()), defaultImplCode(catalog, point.type()),
+                .map(point -> new ExtensionPointInfo(classInfos.resolve(point.type()), defaultImplCodes.getOrDefault(point.type(), ""),
                         point.scenarios(), point.version()))
                 .sorted(Comparator.comparingInt(point -> position(point.classInfo(), order)))
                 .toList();
     }
 
-    private String defaultImplCode(ExtensionCatalog catalog, Class<?> point) {
-        return catalog.defaultImplementations().stream()
-                .filter(d -> d.extensionPoints().contains(point))
-                .findFirst()
-                .map(d -> ClassUtils.transformSourceCodeWithInterface(classInfos.resolve(d.implementationClass()).sourceCode(),
-                        d.implementationClass().getSimpleName(), point))
-                .orElse("");
+    /** What the default implementation does for each extension point, or all of it if its source cannot be parsed. */
+    private Map<Class<?>, String> defaultImplCodes(ExtensionCatalog catalog) {
+        Map<Class<?>, String> codes = new HashMap<>();
+        for (DefaultImplementationInfo implementation : catalog.defaultImplementations()) {
+            Class<?> type = implementation.implementationClass();
+            String source = classInfos.resolve(type).sourceCode();
+            Map<Class<?>, String> parts = ClassUtils.transformSourceCodeWithInterfaces(source, ClassInfoResolver.nameInSource(type),
+                    implementation.extensionPoints());
+            implementation.extensionPoints().forEach(point -> codes.put(point, parts.getOrDefault(point, source)));
+        }
+        return codes;
     }
 
     /** Position in the configured order, by simple or full name; what is not listed comes last. */

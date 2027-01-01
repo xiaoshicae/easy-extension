@@ -40,9 +40,18 @@ public class AdminAuthenticationInterceptor implements HandlerInterceptor {
         return handler instanceof HandlerMethod method && EasyExtensionAdminAPI.class.isAssignableFrom(method.getBeanType());
     }
 
+    private static boolean accepts(AdminAuthenticationProvider provider, HttpServletRequest request) {
+        try {
+            return provider.authenticate(request);
+        } catch (RuntimeException e) {
+            logger.warn("[Easy Extension] {} failed to authenticate a request to the admin API", provider.getClass().getName(), e);
+            return false;
+        }
+    }
+
     /** Whether the request may proceed; otherwise the 401 response has been written. */
     boolean authenticate(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        if (providers.stream().allMatch(provider -> provider.authenticate(request))) {
+        if (providers.stream().allMatch(provider -> accepts(provider, request))) {
             return true;
         }
         logger.warn("[Easy Extension] admin API authentication failed: {} {}", request.getMethod(), request.getRequestURI());

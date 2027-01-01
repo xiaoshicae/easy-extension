@@ -25,8 +25,7 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
 
     private static final String SCHEME = "Basic ";
 
-    private final byte[] expectedUsernameBytes;
-    private final byte[] expectedPasswordBytes;
+    private final byte[] expectedCredentials;
     private final String realm;
 
     public BasicAuthAdminAuthenticationProvider(String username, String password, String realm) {
@@ -36,8 +35,7 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
         if (password == null || password.isEmpty()) {
             throw new IllegalArgumentException("password must not be empty");
         }
-        this.expectedUsernameBytes = username.getBytes(StandardCharsets.UTF_8);
-        this.expectedPasswordBytes = password.getBytes(StandardCharsets.UTF_8);
+        this.expectedCredentials = (username + ":" + password).getBytes(StandardCharsets.UTF_8);
         this.realm = realm == null || realm.isBlank() ? "Easy Extension Admin" : realm;
     }
 
@@ -47,26 +45,21 @@ public class BasicAuthAdminAuthenticationProvider implements AdminAuthentication
         if (header == null || !header.regionMatches(true, 0, SCHEME, 0, SCHEME.length())) {
             return false;
         }
-        String decoded;
+        byte[] credentials;
         try {
-            decoded = new String(
-                    Base64.getDecoder().decode(header.substring(SCHEME.length()).trim()),
-                    StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException bad) {
+            credentials = Base64.getDecoder().decode(header.substring(SCHEME.length()).trim());
+        } catch (IllegalArgumentException malformed) {
             return false;
         }
-        int colon = decoded.indexOf(':');
-        if (colon < 0) {
-            return false;
-        }
-        byte[] user = decoded.substring(0, colon).getBytes(StandardCharsets.UTF_8);
-        byte[] pass = decoded.substring(colon + 1).getBytes(StandardCharsets.UTF_8);
-        // no short-circuit: the response time must not tell a wrong username from a wrong password
-        return MessageDigest.isEqual(expectedUsernameBytes, user) & MessageDigest.isEqual(expectedPasswordBytes, pass);
+        // as a whole: a username may contain a colon, and the response time must not tell which of the two is wrong
+        return MessageDigest.isEqual(expectedCredentials, credentials);
     }
 
     @Override
     public String getChallenge() {
-        return "Basic realm=\"" + realm.replace("\"", "\\\"") + "\"";
+        String quoted = realm.replace("\\", "\\\\").replace("\"", "\\\"");
+        // the bytes of UTF-8 as the characters of a header: Tomcat drops a header with any other character, and without
+        // the header a browser does not ask for credentials
+        return "Basic realm=\"" + new String(quoted.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1) + "\"";
     }
 }

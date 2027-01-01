@@ -1,0 +1,15 @@
+{
+  "version": "2.0",
+  "classes": [
+    {
+      "className": "Sms",
+      "qualifiedName": "io.github.xiaoshicae.extension.admin.webfixture.Sms",
+      "annotationType": "Ability",
+      "sourceCode": "public class Sms { /* as compiled */ }",
+      "javadoc": "Sends a text message.",
+      "annotationAttributes": {
+        "code": "ability.sms"
+      }
+    }
+  ]
+}
