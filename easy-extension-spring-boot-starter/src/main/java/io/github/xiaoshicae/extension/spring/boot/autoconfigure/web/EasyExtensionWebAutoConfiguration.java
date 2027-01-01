@@ -9,17 +9,22 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigureOrder;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -32,15 +37,17 @@ import java.util.List;
 /**
  * Servlet support: a {@link MatcherParamResolver} bean turns on automatic binding per request, and a safety-net filter
  * drops any binding left on the request thread.
+ * <p>Comes last, because the resolver may be a bean of another auto-configuration.</p>
  */
 @AutoConfiguration(after = EasyExtensionAutoConfiguration.class)
+@AutoConfigureOrder(Ordered.LOWEST_PRECEDENCE)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnBean(ExtensionContext.class)
 public class EasyExtensionWebAutoConfiguration {
     private static final Logger logger = LoggerFactory.getLogger(EasyExtensionWebAutoConfiguration.class);
 
     @Bean
-    @ConditionalOnProperty(name = "easy-extension.enable-session-auto-cleanup", havingValue = "true", matchIfMissing = true)
+    @Conditional(CleanupEnabled.class)
     public FilterRegistrationBean<SessionCleanupFilter> sessionCleanupFilterRegistration(ExtensionContext<?> extensionContext) {
         FilterRegistrationBean<SessionCleanupFilter> registration = new FilterRegistrationBean<>();
         registration.setFilter(new SessionCleanupFilter(extensionContext));
@@ -50,6 +57,14 @@ public class EasyExtensionWebAutoConfiguration {
         registration.setName("easyExtensionSessionCleanupFilter");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;
+    }
+
+    /** Reads the value the way the configuration properties do: {@code on}, {@code yes} and {@code 1} mean the same as {@code true}. */
+    static class CleanupEnabled implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return Binder.get(context.getEnvironment()).bind("easy-extension.enable-session-auto-cleanup", Boolean.class).orElse(true);
+        }
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -68,21 +83,21 @@ public class EasyExtensionWebAutoConfiguration {
         WebMvcConfigurer extensionSessionInterceptorConfigurer(ExtensionContext context, MatcherParamResolver resolver,
                                                               EasyExtensionConfigurationProperties properties, Environment environment) {
             ExtensionSessionInterceptor interceptor = new ExtensionSessionInterceptor(context, resolver);
-            List<String> excluded = new ArrayList<>(properties.getSessionExcludePathPatterns());
+            List<String> included = withLeadingSlash(properties.getSessionIncludePathPatterns());
+            List<String> excluded = new ArrayList<>(withLeadingSlash(properties.getSessionExcludePathPatterns()));
             excluded.addAll(adminPaths(environment));
             return new WebMvcConfigurer() {
                 @Override
                 public void addInterceptors(InterceptorRegistry registry) {
                     InterceptorRegistration registration = registry.addInterceptor(interceptor).order(Ordered.HIGHEST_PRECEDENCE)
                             .excludePathPatterns(excluded);
-                    if (!properties.getSessionIncludePathPatterns().isEmpty()) {
-                        registration.addPathPatterns(properties.getSessionIncludePathPatterns());
+                    if (!included.isEmpty()) {
+                        registration.addPathPatterns(included);
                     }
                     logger.info("[Easy Extension] HTTP binding is on: for Spring MVC requests matching {} (excluding {}), the "
                                     + "MatcherParamResolver bean derives the param, the request thread is bound to its business "
                                     + "from preHandle until the request completes. Servlet filters and other threads are not bound",
-                            properties.getSessionIncludePathPatterns().isEmpty() ? "[/**]" : properties.getSessionIncludePathPatterns(),
-                            excluded);
+                            included.isEmpty() ? "[/**]" : included, excluded);
                 }
             };
         }
@@ -95,6 +110,11 @@ public class EasyExtensionWebAutoConfiguration {
         @Lazy(false)
         MatcherParamResolverCheck extensionMatcherParamResolverCheck(ConfigurableListableBeanFactory beanFactory) {
             return new MatcherParamResolverCheck(beanFactory);
+        }
+
+        /** Without the slash a pattern matches nothing at all. */
+        private static List<String> withLeadingSlash(List<String> patterns) {
+            return patterns.stream().map(pattern -> pattern.isEmpty() || pattern.startsWith("/") ? pattern : "/" + pattern).toList();
         }
 
         /**

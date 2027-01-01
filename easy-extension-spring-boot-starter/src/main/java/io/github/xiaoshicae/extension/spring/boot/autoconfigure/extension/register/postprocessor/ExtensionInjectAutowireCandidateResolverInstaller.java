@@ -8,14 +8,22 @@ import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.annotation.ContextAnnotationAutowireCandidateResolver;
+import org.springframework.core.Ordered;
+import org.springframework.core.PriorityOrdered;
 
 /**
  * Installs the {@code @ExtensionInject} autowire candidate resolver on the bean factory, replacing Spring's
  * standard resolver. A resolver that is not Spring's standard one (set by some other framework) is left alone.
  * <p>Internal infrastructure registered by the auto-configuration; not intended for direct use.</p>
  */
-public class ExtensionInjectAutowireCandidateResolverInstaller implements BeanFactoryPostProcessor {
+public class ExtensionInjectAutowireCandidateResolverInstaller implements BeanFactoryPostProcessor, PriorityOrdered {
     private static final Logger logger = LoggerFactory.getLogger(ExtensionInjectAutowireCandidateResolverInstaller.class);
+
+    /** First: others configure the resolver they find, e.g. a {@code CustomAutowireConfigurer} adds qualifier types. */
+    @Override
+    public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
+    }
 
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {

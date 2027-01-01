@@ -7,6 +7,8 @@ import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.config.InstantiationAwareBeanPostProcessor;
+import org.springframework.core.Ordered;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.util.ReflectionUtils;
@@ -23,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * (including private and inherited ones). Constructor and method parameters are handled by
  * {@link ExtensionInjectAutowireCandidateResolver}.
  */
-public class ExtensionInjectAnnotationBeanPostProcessor implements InstantiationAwareBeanPostProcessor, BeanFactoryAware {
+public class ExtensionInjectAnnotationBeanPostProcessor implements InstantiationAwareBeanPostProcessor, PriorityOrdered, BeanFactoryAware {
     private final Map<Class<?>, List<Field>> injectableFieldsCache = new ConcurrentHashMap<>(256);
 
     private BeanFactory beanFactory;
@@ -31,6 +33,15 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
     @Override
     public void setBeanFactory(BeanFactory beanFactory) throws BeansException {
         this.beanFactory = beanFactory;
+    }
+
+    /**
+     * As early as {@code @Autowired}. Advisors and other post-processors are created while the post-processors are being
+     * registered: with any later one, a field of a bean they depend on would silently stay {@code null}.
+     */
+    @Override
+    public int getOrder() {
+        return Ordered.LOWEST_PRECEDENCE - 2;
     }
 
     @Override
@@ -67,7 +78,8 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
     }
 
     private void inject(Object bean, String beanName, Field field) {
-        Object dependency = findProxy(beanName, field);
+        // the bean's class tells what a type variable of a generic superclass stands for
+        Object dependency = findProxy(beanName, field, ResolvableType.forField(field, bean.getClass()));
         try {
             ReflectionUtils.makeAccessible(field);
         } catch (RuntimeException e) {
@@ -78,7 +90,10 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
                     beanName, bean.getClass(), field.getName()), e);
         }
         try {
-            field.set(bean, dependency);
+            // the constructor may have set it already: JDK 26 and later warn about writing a final field, and will refuse it
+            if (field.get(bean) != dependency) {
+                field.set(bean, dependency);
+            }
         } catch (IllegalAccessException e) {
             throw new BeanCreationException(String.format(
                     "%s of class [%s] inject dependency of field [%s] failed",
@@ -86,8 +101,7 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
         }
     }
 
-    private Object findProxy(String beanName, Field field) {
-        ResolvableType type = ResolvableType.forField(field);
+    private Object findProxy(String beanName, Field field, ResolvableType type) {
         ExtensionInjectTarget target = ExtensionInjectTarget.of(type);
         if (target == null) {
             throw new BeanCreationException(String.format(

@@ -17,10 +17,16 @@ import io.github.xiaoshicae.extension.spring.boot.minimalfixture.MinimalConfig;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.CustomAutowireConfigurer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Scope;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +48,19 @@ public class ExtensionInjectParameterTest {
         final List<Pay> all;
 
         public Consumer(@ExtensionInject Ship single, @ExtensionInject List<Pay> all) {
+            this.single = single;
+            this.all = all;
+        }
+    }
+
+    /** What Lombok's {@code @RequiredArgsConstructor} makes of annotated fields: it does not annotate the parameters. */
+    public static class RequiredArgsConsumer {
+        @ExtensionInject
+        private final Ship single;
+        @ExtensionInject
+        private final List<Pay> all;
+
+        public RequiredArgsConsumer(Ship single, List<Pay> all) {
             this.single = single;
             this.all = all;
         }
@@ -69,6 +88,16 @@ public class ExtensionInjectParameterTest {
                 assertEquals("fast-ship", consumer.single.ship());
                 assertEquals(List.of("retail-pay", "default-pay"), consumer.all.stream().map(Pay::pay).toList());
             }
+        });
+    }
+
+    @Test
+    public void testAnnotatedFinalFieldsReplaceWhatAPlainConstructorReceived() {
+        runner.withUserConfiguration(RequiredArgsConsumer.class).run(context -> {
+            RequiredArgsConsumer consumer = context.getBean(RequiredArgsConsumer.class);
+            assertTrue(Proxy.isProxyClass(consumer.single.getClass()), "the constructor already received the proxy");
+            assertEquals("ExtensionProxyList[" + Pay.class.getName() + "]", consumer.all.toString(),
+                    "the constructor received every Pay bean, the field has the all-matched view");
         });
     }
 
@@ -152,6 +181,78 @@ public class ExtensionInjectParameterTest {
     public static class UnscannedFieldConsumer {
         @ExtensionInject
         MinimalConfig.Greeting greeting;
+    }
+
+    static class Chicken {
+        private final Egg egg;
+
+        Chicken(@Lazy Egg egg) {
+            this.egg = egg;
+        }
+    }
+
+    static class Egg {
+        private final Chicken chicken;
+
+        Egg(Chicken chicken) {
+            this.chicken = chicken;
+        }
+
+        Chicken chicken() {
+            return chicken;
+        }
+    }
+
+    /** The starter replaces the component of Spring that decides about injection points, {@code @Lazy} among others. */
+    @Test
+    public void testLazyParametersOfTheApplicationStillWork() {
+        runner.withBean(Chicken.class).withBean(Egg.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            Chicken chicken = context.getBean(Chicken.class);
+            assertNotSame(context.getBean(Egg.class), chicken.egg);
+            assertSame(chicken, chicken.egg.chicken());
+        });
+    }
+
+    /** A qualifier of the application that does not use Spring's {@code @Qualifier}. */
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface Backup {
+    }
+
+    record Warehouse(String name) {
+    }
+
+    record Restore(@Backup Warehouse from) {
+    }
+
+    @Configuration
+    static class CustomQualifier {
+        @Bean
+        static CustomAutowireConfigurer qualifierTypes() {
+            CustomAutowireConfigurer configurer = new CustomAutowireConfigurer();
+            configurer.setCustomQualifierTypes(Set.of(Backup.class));
+            return configurer;
+        }
+
+        @Bean
+        Warehouse north() {
+            return new Warehouse("north");
+        }
+
+        @Bean
+        @Backup
+        Warehouse south() {
+            return new Warehouse("south");
+        }
+    }
+
+    /** They are added to the component that the starter replaces. */
+    @Test
+    public void testQualifierTypesOfTheApplicationStillWork() {
+        runner.withUserConfiguration(CustomQualifier.class).withBean(Restore.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            assertEquals("south", context.getBean(Restore.class).from().name());
+        });
     }
 
     @Test

@@ -71,6 +71,28 @@ class ExtensionInjectAnnotationBeanPostProcessorTest {
         String name = "plain";
     }
 
+    /** The JVM never writes to the fields of a record; later JDKs will treat every final field like that. */
+    record Checkout(@ExtensionInject FreightExt freight, @ExtensionInject List<FreightExt> allFreight) {
+    }
+
+    @Test
+    void doesNotWriteFinalFieldsTheConstructorAlreadySet() {
+        DefaultListableBeanFactory bf = new DefaultListableBeanFactory();
+        FreightExt single = new FreightExtImpl();
+        List<FreightExt> all = List.of(new FreightExtImpl());
+        bf.registerSingleton(ExtensionPointBeanNameGenerator.genFirstMatchedExtensionBeanName(FreightExt.class.getName()), single);
+        bf.registerSingleton(ExtensionPointBeanNameGenerator.genAllMatchedExtensionBeanName(FreightExt.class.getName()), all);
+        ExtensionInjectAnnotationBeanPostProcessor bpp = new ExtensionInjectAnnotationBeanPostProcessor();
+        bpp.setBeanFactory(bf);
+
+        bpp.postProcessProperties(new MutablePropertyValues(), new Checkout(single, all), "checkout");
+
+        // another value is an error, not ignored
+        BeanCreationException ex = assertThrows(BeanCreationException.class,
+                () -> bpp.postProcessProperties(new MutablePropertyValues(), new Checkout(single, List.of()), "checkout"));
+        assertTrue(ex.getMessage().contains("inject dependency of field [allFreight] failed"), ex.getMessage());
+    }
+
     @Test
     void injectsPrivateAndInheritedFieldsAndLeavesOthersAlone() throws Exception {
         DefaultListableBeanFactory bf = new DefaultListableBeanFactory();

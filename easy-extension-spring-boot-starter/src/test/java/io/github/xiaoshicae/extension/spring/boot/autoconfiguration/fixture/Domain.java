@@ -130,4 +130,9 @@ public final class Domain {
     @ExtensionPoint
     public static class NotAnExtensionPoint {
     }
+
+    /** An interface cannot be an ability: ignored by the scan, and no extension point either. */
+    @Ability(code = "ability.interface")
+    public interface NotAnAbility {
+    }
 }

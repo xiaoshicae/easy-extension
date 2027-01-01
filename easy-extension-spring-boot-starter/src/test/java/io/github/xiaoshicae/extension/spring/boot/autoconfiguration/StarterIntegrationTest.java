@@ -1,7 +1,11 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfiguration;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.github.xiaoshicae.extension.core.Binding;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
+import io.github.xiaoshicae.extension.core.Resolution;
 import io.github.xiaoshicae.extension.core.annotation.Ability;
 import io.github.xiaoshicae.extension.core.catalog.AbilityInfo;
 import io.github.xiaoshicae.extension.core.catalog.BusinessInfo;
@@ -12,21 +16,31 @@ import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.exception.ResolutionException;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.DeferredExtensionContext;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
+import io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionScan;
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Domain.*;
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.DomainConfig;
+import io.github.xiaoshicae.extension.spring.boot.minimalfixture.MinimalConfig;
+import io.github.xiaoshicae.extension.spring.boot.scanfixture.ConfiguredPackages;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
+import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.env.Environment;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -73,6 +87,23 @@ public class StarterIntegrationTest {
     }
 
     @Test
+    public void testTheStartupLogListsTheBusinesses() {
+        // a business in a package that is not scanned is no error, this is where it shows
+        Logger logger = (Logger) LoggerFactory.getLogger("io.github.xiaoshicae.extension.core.internal.Assembler");
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            runner.run(context -> assertNull(context.getStartupFailure()));
+        } finally {
+            logger.detachAppender(logs);
+        }
+        String built = logs.list.stream().map(ILoggingEvent::getFormattedMessage)
+                .filter(message -> message.startsWith("[Easy Extension] context built: ")).findFirst().orElse("no such message");
+        assertTrue(built.endsWith("2 businesses [biz.composed, biz.retail]") || built.endsWith("2 businesses [biz.retail, biz.composed]"), built);
+    }
+
+    @Test
     public void testNothingScannedMeansAnEmptyContext() {
         new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(EasyExtensionAutoConfiguration.class)).run(context -> {
             assertNull(context.getStartupFailure());
@@ -91,6 +122,31 @@ public class StarterIntegrationTest {
             assertNull(context.getStartupFailure());
             assertEquals(2, extensionContext(context).catalog().extensionPoints().size());
         });
+    }
+
+    private static void assertBothFixturesAreScanned(String modules, Class<?>... configurations) {
+        new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(EasyExtensionAutoConfiguration.class))
+                .withPropertyValues("modules=" + modules).withUserConfiguration(configurations)
+                .run(context -> {
+                    assertNull(context.getStartupFailure());
+                    assertEquals(Set.of("biz.retail", "biz.fresh", "biz.order.a", "biz.order.b"),
+                            extensionContext(context).catalog().businesses().stream().map(BusinessInfo::code).collect(Collectors.toSet()));
+                });
+    }
+
+    /** As the value of Spring's {@code @ComponentScan}. */
+    @Test
+    public void testOnePlaceholderMayStandForSeveralPackages() {
+        String fixtures = "io.github.xiaoshicae.extension.spring.boot.";
+        assertBothFixturesAreScanned(fixtures + "minimalfixture, " + fixtures + "samenamefixture", ConfiguredPackages.class);
+    }
+
+    /** An application that names the package of another module keeps its own. */
+    @Test
+    public void testExtensionScanAddsToThePackageOfTheApplication() {
+        String otherModule = "io.github.xiaoshicae.extension.spring.boot.samenamefixture";
+        assertBothFixturesAreScanned(otherModule, MinimalConfig.class, ConfiguredPackages.class);
+        assertBothFixturesAreScanned(otherModule, ConfiguredPackages.class, MinimalConfig.class);
     }
 
     @Test
@@ -182,19 +238,75 @@ public class StarterIntegrationTest {
         });
     }
 
+    /** Everything that Spring runs once all beans are there. An {@code ApplicationRunner} comes even later. */
+    @Configuration
+    static class AtStartup {
+        final List<String> seen = new ArrayList<>();
+        @Autowired
+        ExtensionContext<Param> context;
+        @ExtensionInject
+        Pay pay;
+
+        private void pay(String when) {
+            seen.add(when + ": " + context.callWith(new Param("retail"), pay::pay));
+        }
+
+        @EventListener(ContextRefreshedEvent.class)
+        void refreshed() {
+            pay("refreshed");
+        }
+
+        @Bean
+        SmartLifecycle worker() {
+            return new SmartLifecycle() {
+                private volatile boolean running;
+
+                @Override
+                public void start() {
+                    running = true;
+                    pay("started");
+                }
+
+                @Override
+                public void stop() {
+                    running = false;
+                }
+
+                @Override
+                public boolean isRunning() {
+                    return running;
+                }
+            };
+        }
+    }
+
+    @Test
+    public void testExtensionPointsCanBeUsedAsSoonAsAllBeansAreCreated() {
+        for (boolean lazy : new boolean[]{false, true}) {
+            runner.withUserConfiguration(AtStartup.class).withInitializer(context -> {
+                if (lazy) {
+                    context.addBeanFactoryPostProcessor(new LazyInitializationBeanFactoryPostProcessor());
+                }
+            }).run(context -> {
+                assertNull(context.getStartupFailure());
+                assertEquals(List.of("started: retail-pay", "refreshed: retail-pay"), context.getBean(AtStartup.class).seen);
+            });
+        }
+    }
+
     // ---- proxied providers
 
     @Configuration
     static class ProxyAbilities {
-        // what AOP does to a bean: replaces it with a CGLIB subclass that delegates to the original
+        // what AOP does to a bean: replaces it with a subclass, or only its interfaces, that delegate to the original
         @Bean
-        static BeanPostProcessor proxyAbilities() {
+        static BeanPostProcessor proxyAbilities(Environment environment) {
             return new BeanPostProcessor() {
                 @Override
                 public Object postProcessAfterInitialization(Object bean, String beanName) {
                     if (bean.getClass().isAnnotationPresent(Ability.class)) {
                         ProxyFactory factory = new ProxyFactory(bean);
-                        factory.setProxyTargetClass(true);
+                        factory.setProxyTargetClass(environment.getProperty("subclass", boolean.class));
                         return factory.getProxy();
                     }
                     return bean;
@@ -205,16 +317,19 @@ public class StarterIntegrationTest {
 
     @Test
     public void testSpringProxiesOfProvidersAreRegisteredAsTheirUserClass() {
-        runner.withUserConfiguration(ProxyAbilities.class).run(context -> {
-            assertNull(context.getStartupFailure());
-            ExtensionContext<Param> extensionContext = extensionContext(context);
-            AbilityInfo info = extensionContext.catalog().abilities().stream().filter(a -> a.code().equals("ability.fast-ship")).findFirst().orElseThrow();
-            assertEquals(FastShipAbility.class, info.implementationClass());
+        for (boolean subclass : new boolean[]{true, false}) {
+            runner.withUserConfiguration(ProxyAbilities.class).withPropertyValues("subclass=" + subclass).run(context -> {
+                assertNull(context.getStartupFailure());
+                ExtensionContext<Param> extensionContext = extensionContext(context);
+                AbilityInfo info = extensionContext.catalog().abilities().stream().filter(a -> a.code().equals("ability.fast-ship")).findFirst().orElseThrow();
+                assertEquals(FastShipAbility.class, info.implementationClass());
 
-            Ship ship = extensionContext.resolve(new Param("retail")).first(Ship.class);
-            assertNotSame(FastShipAbility.class, ship.getClass(), "the bean is a Spring proxy");
-            assertEquals("fast-ship", ship.ship());
-        });
+                Ship ship = extensionContext.resolve(new Param("retail")).first(Ship.class);
+                assertEquals(subclass, ship instanceof FastShipAbility, "the bean is a Spring proxy");
+                assertNotSame(FastShipAbility.class, ship.getClass());
+                assertEquals("fast-ship", ship.ship());
+            });
+        }
     }
 
     // ---- configuration
@@ -280,6 +395,23 @@ public class StarterIntegrationTest {
             assertNotNull(context.getStartupFailure());
             assertTrue(rootCause(context.getStartupFailure()).getMessage().contains("does not accept the configured matcher param type [java.lang.String]"),
                     rootCause(context.getStartupFailure()).getMessage());
+        });
+    }
+
+    @Test
+    public void testTheContextBeanBindsAndClearsResolutions() {
+        runner.run(context -> {
+            ExtensionContext<Param> extensionContext = extensionContext(context);
+            Resolution resolution = extensionContext.resolve(new Param("retail"));
+            try (Binding binding = extensionContext.bind(resolution)) {
+                assertSame(resolution, binding.resolution());
+                assertSame(resolution, extensionContext.current());
+            }
+            assertFalse(extensionContext.isBound());
+
+            extensionContext.bind(resolution);
+            extensionContext.clear();
+            assertFalse(extensionContext.isBound());
         });
     }
 

@@ -65,8 +65,9 @@ public class EasyExtensionAutoConfiguration {
     @Bean
     @ConditionalOnProperty(name = "easy-extension.async-propagation", havingValue = "true")
     public ExtensionTaskDecorator extensionTaskDecorator(ExtensionContext<?> context) {
-        logger.info("[Easy Extension] async propagation is on: tasks run by Spring task executors use the business "
-                + "bound on the thread that submitted them");
+        logger.info("[Easy Extension] async propagation is on: tasks run by the executors that Spring Boot configures (@Async, "
+                + "applicationTaskExecutor) use the business bound on the thread that submitted them. An executor the application "
+                + "creates itself needs setTaskDecorator(new ExtensionTaskDecorator(context))");
         return new ExtensionTaskDecorator(context);
     }
 }
