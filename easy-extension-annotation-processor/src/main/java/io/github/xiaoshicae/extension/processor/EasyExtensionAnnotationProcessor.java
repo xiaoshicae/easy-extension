@@ -5,6 +5,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.tree.CompilationUnitTree;
 
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.FilerException;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
@@ -17,9 +18,11 @@ import javax.tools.Diagnostic;
 import javax.tools.FileObject;
 import javax.tools.StandardLocation;
 import java.io.IOException;
-import java.io.Writer;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +46,7 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
     private static final Set<String> ANNOTATIONS = Set.of(ANNOTATION_PACKAGE + "ExtensionPoint", ANNOTATION_PACKAGE + "Ability",
             ANNOTATION_PACKAGE + "Business", ANNOTATION_PACKAGE + "DefaultImplementation");
 
-    private final List<ClassMetadata> collectedMetadata = new ArrayList<>();
+    private final Map<String, ClassMetadata> collected = new LinkedHashMap<>();
     private boolean written = false;
     private Trees trees;
     private boolean treesUnavailableWarned = false;
@@ -64,10 +67,11 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
             return false;
         }
 
-        for (TypeElement annotation : annotations) {
-            if (!ANNOTATIONS.contains(annotation.getQualifiedName().toString())) {
-                continue;
-            }
+        // sorted: a class with two of the annotations has one entry, and it must be the same in every build
+        List<? extends TypeElement> ours = annotations.stream()
+                .filter(annotation -> ANNOTATIONS.contains(annotation.getQualifiedName().toString()))
+                .sorted(Comparator.comparing(annotation -> annotation.getQualifiedName().toString())).toList();
+        for (TypeElement annotation : ours) {
             for (Element element : roundEnv.getElementsAnnotatedWith(annotation)) {
                 if (element instanceof TypeElement typeElement) {
                     processAnnotatedType(typeElement, annotation);
@@ -75,6 +79,7 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
             }
         }
 
+        // never true: once every annotation is claimed, javac does not run the processors behind this one, e.g. Lombok
         return false;
     }
 
@@ -82,7 +87,7 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
         if (trees == null && !treesUnavailableWarned) {
             try {
                 trees = Trees.instance(processingEnv);
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 // Trees API is only available under javac (com.sun.source.*). Ecj, some incremental
                 // Gradle builds, or non-javac compilers will miss it. Promote to WARNING so users
                 // know that Admin UI will show empty source code for their @ExtensionPoint classes.
@@ -101,13 +106,16 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
     private void processAnnotatedType(TypeElement typeElement, TypeElement annotation) {
         String className = typeElement.getSimpleName().toString();
         String qualifiedName = typeElement.getQualifiedName().toString();
+        if (collected.containsKey(qualifiedName)) {
+            return;
+        }
         String annotationType = annotation.getSimpleName().toString();
 
         String javadoc = extractJavadoc(typeElement);
         String sourceCode = extractSourceCode(typeElement);
         Map<String, Object> attributes = extractAnnotationAttributes(typeElement, annotation);
 
-        collectedMetadata.add(new ClassMetadata(
+        collected.put(qualifiedName, new ClassMetadata(
                 className, qualifiedName, annotationType,
                 sourceCode, javadoc, attributes
         ));
@@ -213,27 +221,33 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
         Map<String, MetadataJson.Entry> previous = readPrevious();
         boolean hadPrevious = !previous.isEmpty();
         // incremental builds: the source may be unavailable for a class whose previous entry still has it
-        collectedMetadata.replaceAll(m -> {
-            MetadataJson.Entry old = previous.get(m.qualifiedName());
+        collected.replaceAll((name, m) -> {
+            MetadataJson.Entry old = previous.get(name);
             return m.sourceCode().isEmpty() && old != null ? m.withSourceCode(old.sourceCode()) : m;
         });
         // ... and may recompile only some of the classes: keep the others, unless they are gone
-        collectedMetadata.forEach(m -> previous.remove(m.qualifiedName()));
+        previous.keySet().removeAll(collected.keySet());
         previous.values().removeIf(old -> !isStillAnnotated(old.qualifiedName()));
 
-        int total = collectedMetadata.size() + previous.size();
+        int total = collected.size() + previous.size();
         if (total == 0 && !hadPrevious) {
             return;
         }
-        String json = MetadataJson.write(METADATA_VERSION, collectedMetadata, previous.values());
+        String json = MetadataJson.write(METADATA_VERSION, collected.values(), previous.values());
         try {
             FileObject resource = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", OUTPUT_PATH);
-            try (Writer writer = resource.openWriter()) {
-                writer.write(json);
+            // no Writer: it has the encoding of the sources, while the file is read as UTF-8
+            try (OutputStream out = resource.openOutputStream()) {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
             }
             processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE,
                     "[easy-extension] Generated " + OUTPUT_PATH + " (" + total + " entries, "
                             + previous.size() + " kept from the previous build)");
+        } catch (FilerException e) {
+            // e.g. several modules in one run of javac: it does not know which one the file is for
+            processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
+                    "[easy-extension] " + OUTPUT_PATH + " is not written, so the admin may show no sources and comments "
+                            + "of these classes: " + e.getMessage());
         } catch (IOException e) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR,
                     "[easy-extension] Failed to write " + OUTPUT_PATH + ": " + e.getMessage());
@@ -248,11 +262,14 @@ public class EasyExtensionAnnotationProcessor extends AbstractProcessor {
     }
 
     private Map<String, MetadataJson.Entry> readPrevious() {
-        try {
-            return MetadataJson.read(processingEnv.getFiler()
-                    .getResource(StandardLocation.CLASS_OUTPUT, "", OUTPUT_PATH).getCharContent(true).toString());
+        try (InputStream in = processingEnv.getFiler().getResource(StandardLocation.CLASS_OUTPUT, "", OUTPUT_PATH).openInputStream()) {
+            return MetadataJson.read(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         } catch (IOException e) {
             return new LinkedHashMap<>(); // the first build
+        } catch (RuntimeException e) {
+            processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE,
+                    "[easy-extension] the existing " + OUTPUT_PATH + " is damaged and written from scratch: " + e);
+            return new LinkedHashMap<>();
         }
     }
 }

@@ -1,10 +1,9 @@
 package io.github.xiaoshicae.extension.processor;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * The metadata.json file as a whole. Reading only has to understand what {@link #write} produced; a JSON library on the
@@ -19,17 +18,17 @@ final class MetadataJson {
     private MetadataJson() {
     }
 
-    /** No timestamp: the same sources produce the same file. */
-    static String write(String version, List<ClassMetadata> classes, Collection<Entry> kept) {
-        List<String> objects = new ArrayList<>();
+    /** No timestamp, and sorted by name: the same sources produce the same file, in whatever order they are compiled. */
+    static String write(String version, Collection<ClassMetadata> classes, Collection<Entry> kept) {
+        Map<String, String> objects = new TreeMap<>();
         for (ClassMetadata metadata : classes) {
             StringBuilder object = new StringBuilder();
             JsonWriter.writeClassMetadata(object, metadata, "    ");
-            objects.add(object.toString());
+            objects.put(metadata.qualifiedName(), object.toString());
         }
-        kept.forEach(entry -> objects.add("    " + entry.json()));
+        kept.forEach(entry -> objects.put(entry.qualifiedName(), "    " + entry.json()));
         return "{\n  \"version\": " + JsonWriter.quote(version) + ",\n  \"classes\": [\n"
-                + String.join(",\n", objects) + "\n  ]\n}";
+                + String.join(",\n", objects.values()) + "\n  ]\n}";
     }
 
     /** Entries by qualified name, in file order. */
