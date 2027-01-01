@@ -440,3 +440,7 @@ IntelliJ IDEA 插件 **Easy Extension**(JetBrains Marketplace,需要 4.x 对应�
 ## License
 
 [Apache 2.0](LICENSE)
+
+---
+
+<sub>README.md · 适用于 5.2.0 及以上 · 2027 年 1 月</sub>
