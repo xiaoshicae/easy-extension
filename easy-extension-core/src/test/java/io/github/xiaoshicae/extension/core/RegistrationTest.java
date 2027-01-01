@@ -8,8 +8,10 @@ import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.core.annotation.Self;
 import io.github.xiaoshicae.extension.core.definition.AbilityDefinition;
 import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
+import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
 import io.github.xiaoshicae.extension.core.exception.RegistrationException;
 import io.github.xiaoshicae.extension.core.interfaces.Matcher;
+import io.github.xiaoshicae.extension.core.trace.ResolveTrace;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +88,8 @@ public class RegistrationTest {
                 buildError(ExtensionContext.<Param>builder().extensionPoint(Pay.class, Ship.class)
                         .defaultImplementation(new DefaultPay()).defaultImplementation(new AnotherDefaultPay())
                         .defaultImplementation(new DefaultShip())));
+        assertEquals("extension point [" + Pay.class.getName() + "] has more than one default implementation: [" + DefaultPay.class.getName()
+                + "] is registered twice, e.g. scanned and declared as a bean", buildError(Fixtures.base().defaultImplementation(new DefaultPay())));
     }
 
     public static class UnmarkedDefault implements Pay {
@@ -97,8 +101,8 @@ public class RegistrationTest {
 
     @Test
     public void testAnnotatedObjectsMustCarryTheirAnnotation() {
-        assertThrows(RegistrationException.class, () -> ExtensionContext.<Param>builder().defaultImplementation(new UnmarkedDefault()),
-                "default implementation [" + UnmarkedDefault.class.getName() + "] must be annotated with @DefaultImplementation");
+        assertEquals("default implementation [" + UnmarkedDefault.class.getName() + "] must be annotated with @DefaultImplementation",
+                assertThrows(RegistrationException.class, () -> ExtensionContext.<Param>builder().defaultImplementation(new UnmarkedDefault())).getMessage());
         assertEquals("ability [" + UnmarkedDefault.class.getName() + "] must be annotated with @Ability",
                 assertThrows(RegistrationException.class, () -> ExtensionContext.<Param>builder().ability(new UnmarkedDefault())).getMessage());
         assertEquals("business [" + UnmarkedDefault.class.getName() + "] must be annotated with @Business",
@@ -136,12 +140,50 @@ public class RegistrationTest {
 
     @Test
     public void testCodesAreUnique() {
-        assertEquals("ability [ability.alipay] already registered", buildError(Fixtures.base().ability(new AlipayAbility())));
-        assertEquals("business [biz.retail] already registered",
-                buildError(Fixtures.base().business(new RetailBusiness()).business(new RetailBusiness())));
+        // the classes are named: a code is often used twice because a class was copied
+        assertEquals("ability [ability.alipay] already registered: both [" + AlipayAbility.class.getName() + "] and ["
+                        + SlowShipAbility.class.getName() + "] use this code",
+                buildError(Fixtures.base().ability(AbilityDefinition.of("ability.alipay", param -> true, new SlowShipAbility()))));
+        assertEquals("business [biz.retail] already registered: both [" + RetailBusiness.class.getName() + "] and ["
+                        + NoMatcherBusiness.class.getName() + "] use this code",
+                buildError(Fixtures.base().business(new RetailBusiness())
+                        .business(BusinessDefinition.<Param>of("biz.retail", param -> true, new NoMatcherBusiness()))));
+        assertEquals("ability [ability.alipay] already registered: [" + AlipayAbility.class.getName()
+                + "] uses this code twice, e.g. scanned and declared as a bean", buildError(Fixtures.base().ability(new AlipayAbility())));
         // an ability and a business share one namespace: traces and the admin console show bare codes
         assertEquals("code [ability.alipay] is used by both an ability and a business",
                 buildError(Fixtures.base().business(BusinessDefinition.<Param>of("ability.alipay", new RetailBusiness(), new RetailBusiness()))));
+    }
+
+    @Ability
+    public static class NamelessAbility extends AlipayAbility {
+    }
+
+    @Business(code = " ", abilities = NamelessAbility.class)
+    public static class NamelessBusiness extends IdentityOnlyBusiness {
+    }
+
+    @Test
+    public void testTheCodeDefaultsToTheNameOfTheClass() {
+        ExtensionContext<Param> context = Fixtures.base().ability(new NamelessAbility()).business(new NamelessBusiness()).build();
+
+        ResolveTrace trace = context.resolve(Param.of("identity", "alipay")).trace();
+        assertEquals(NamelessBusiness.class.getName(), trace.matchedBusinessCode());
+        assertEquals(List.of(NamelessBusiness.class.getName(), NamelessAbility.class.getName()),
+                trace.chain().stream().map(ResolveTrace.ChainEntry::code).toList());
+    }
+
+    @Test
+    public void testADefinitionMayBeWrittenForAMoreGeneralType() {
+        Matcher<Object> always = param -> true;
+        // these are not an AbilityDefinition<Param> and a BusinessDefinition<Param>: the overloads for any object take them
+        ExtensionContext<Param> context = Fixtures.base()
+                .ability(AbilityDefinition.of("ability.always", always, new SlowShipAbility()))
+                .business(BusinessDefinition.of("biz.always", always, new RetailBusiness()).ability("ability.always")).build();
+
+        Resolution resolution = context.resolve(Param.of("any"));
+        assertEquals("retail-pay", resolution.first(Pay.class).pay());
+        assertEquals("ability-slow-ship", resolution.first(Ship.class).ship());
     }
 
     // ---- abilities
@@ -173,7 +215,8 @@ public class RegistrationTest {
 
     @Test
     public void testUsesMustReferenceRegisteredAbilitiesOnce() {
-        assertEquals("business [biz.ghost-user] uses ability [ability.slow-ship] which is not registered",
+        assertEquals("business [biz.ghost-user] uses ability [ability.slow-ship] which is not registered: "
+                        + "register it, or add its package to the scan",
                 buildError(Fixtures.base().business(new UsesUnregisteredAbility())));
         assertEquals("business [biz.double-user] uses ability [ability.alipay] more than once",
                 buildError(Fixtures.base().business(new UsesAbilityTwice())));
@@ -213,12 +256,23 @@ public class RegistrationTest {
         assertEquals("business [biz.slow-fast] mounts ability [ability.slow-ship] which excludes ability [ability.fast-ship], "
                         + "but both are mounted",
                 buildError(Fixtures.base().ability(new SlowShipAbility()).business(new SlowAndFast())));
+        assertEquals("business [biz.fast-slow] mounts ability [ability.slow-ship] which excludes ability [ability.fast-ship], "
+                        + "but both are mounted",
+                buildError(Fixtures.base().ability(new SlowShipAbility()).business(BusinessDefinition.<Param>of("biz.fast-slow", param -> true, new Object())
+                        .ability("ability.fast-ship").ability("ability.slow-ship"))));
+        assertDoesNotThrow(() -> Fixtures.base().ability(new InstallmentAbility()).business(BusinessDefinition.<Param>of("biz.risk-installment", param -> true, new Object())
+                .ability("ability.risk").ability("ability.installment")).build());
     }
 
     @Test
-    public void testRequiresMustReferenceARegisteredAbility() {
-        // InstallmentAbility requires RiskAbility, which is not registered here
-        assertEquals("ability [ability.installment] requires ability [ability.risk] which is not registered",
+    public void testRequiresAndExcludesMustReferenceRegisteredAbilities() {
+        // InstallmentAbility requires RiskAbility, SlowShipAbility excludes FastShipAbility: neither is registered here
+        assertEquals("ability [ability.slow-ship] excludes ability [ability.fast-ship] which is not registered: "
+                        + "register it, or add its package to the scan",
+                buildError(ExtensionContext.<Param>builder().extensionPoint(Ship.class).defaultImplementation(new DefaultShip())
+                        .ability(new SlowShipAbility())));
+        assertEquals("ability [ability.installment] requires ability [ability.risk] which is not registered: "
+                        + "register it, or add its package to the scan",
                 buildError(ExtensionContext.<Param>builder().extensionPoint(Pay.class).defaultImplementation(new DefaultPay())
                         .ability(new InstallmentAbility())));
     }
@@ -293,6 +347,9 @@ public class RegistrationTest {
     public void testContradictoryConstraintsAreRejectedEvenIfNothingMountsThem() {
         assertEquals("ability [ability.self-requiring] cannot require or exclude itself",
                 buildError(Fixtures.base().ability(new SelfRequiring())));
+        assertEquals("ability [ability.self-excluding] cannot require or exclude itself",
+                buildError(Fixtures.base().ability(AbilityDefinition.<Param>of("ability.self-excluding", param -> true, new AlipayAbility())
+                        .excludes("ability.self-excluding"))));
         assertEquals("ability [ability.both] both requires and excludes ability [ability.risk]",
                 buildError(Fixtures.base().ability(new RequiresAndExcludesTheSame())));
         assertEquals("ability [ability.needy] requires ability [ability.hater], which excludes it",
@@ -353,5 +410,25 @@ public class RegistrationTest {
 
         definition.requires("ability.risk");
         assertEquals(java.util.List.of(), context.catalog().abilities().get(0).requires());
+
+        BusinessDefinition<Param> business = BusinessDefinition.<Param>of("biz", param -> true, new RetailBusiness()).self();
+        context = Fixtures.base().business(business).build();
+        business.ability("ability.alipay");
+        assertEquals(1, context.resolve(Param.of("any", "alipay")).trace().chain().size());
+    }
+
+    @Test
+    public void testADefaultImplementationMustBeAnInstanceOfTheGivenPoints() {
+        DefaultImplementationDefinition shippingOnly = DefaultImplementationDefinition.of(new DefaultShip()).forPoints(Ship.class, Pay.class);
+        String message = buildError(ExtensionContext.<Param>builder().extensionPoint(Pay.class, Ship.class).defaultImplementation(shippingOnly));
+        assertEquals("default implementation [" + DefaultShip.class.getName() + "] is not an instance of extension point [" + Pay.class.getName() + "]", message);
+    }
+
+    @Test
+    public void testDefinitionsCanBeWrittenAsOneExpression() {
+        AbilityDefinition<Param> ability = AbilityDefinition.of("ability.x", param -> true, new Object());
+        assertSame(ability, ability.requires("ability.risk").excludes("ability.fast-ship").implementationClass(Object.class));
+        BusinessDefinition<Param> business = BusinessDefinition.of("biz.x", param -> true, new Object());
+        assertSame(business, business.ability("ability.risk").self().implementationClass(Object.class));
     }
 }

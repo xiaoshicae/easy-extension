@@ -60,7 +60,8 @@ final class AbilityConstraints {
     private static void checkRegistered(Map<String, ?> abilities, List<String> codes, String owner) {
         for (String code : codes) {
             if (!abilities.containsKey(code)) {
-                throw new RegistrationException(String.format("%s ability [%s] which is not registered", owner, code));
+                throw new RegistrationException(String.format(
+                        "%s ability [%s] which is not registered: register it, or add its package to the scan", owner, code));
             }
         }
     }

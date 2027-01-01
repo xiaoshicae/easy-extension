@@ -67,8 +67,15 @@ public final class ExtensionContextBuilder<T> {
         return this;
     }
 
-    /** Registers an object whose class is annotated with {@code @Ability} and implements {@code Matcher}. */
+    /**
+     * Registers an object whose class is annotated with {@code @Ability} and implements {@code Matcher}, or an
+     * {@link AbilityDefinition} whose matcher is declared for another type, e.g. {@code Object}.
+     */
+    @SuppressWarnings("unchecked") // as unchecked as the matcher of an annotated object
     public ExtensionContextBuilder<T> ability(Object implementation) {
+        if (implementation instanceof AbilityDefinition<?> definition) {
+            return ability((AbilityDefinition<T>) definition);
+        }
         return ability(implementation, requireNonNull(implementation, "implementation").getClass());
     }
 
@@ -83,8 +90,15 @@ public final class ExtensionContextBuilder<T> {
         return this;
     }
 
-    /** Registers an object whose class is annotated with {@code @Business}. */
+    /**
+     * Registers an object whose class is annotated with {@code @Business} and implements {@code Matcher}, or a
+     * {@link BusinessDefinition} whose matcher is declared for another type, e.g. {@code Object}.
+     */
+    @SuppressWarnings("unchecked") // as unchecked as the matcher of an annotated object
     public ExtensionContextBuilder<T> business(Object implementation) {
+        if (implementation instanceof BusinessDefinition<?> definition) {
+            return business((BusinessDefinition<T>) definition);
+        }
         return business(implementation, requireNonNull(implementation, "implementation").getClass());
     }
 

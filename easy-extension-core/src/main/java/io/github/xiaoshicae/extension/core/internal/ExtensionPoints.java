@@ -4,6 +4,10 @@ import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.core.catalog.ExtensionPointInfo;
 import io.github.xiaoshicae.extension.core.exception.RegistrationException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Collection;
 import java.util.Collections;
@@ -12,11 +16,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The registered extension points, and which of them an implementation provides.
  */
 final class ExtensionPoints {
+    private static final Logger logger = LoggerFactory.getLogger(ExtensionPoints.class);
+
     private final Map<Class<?>, ExtensionPointInfo> infos;
 
     private ExtensionPoints(Map<Class<?>, ExtensionPointInfo> infos) {
@@ -35,8 +42,47 @@ final class ExtensionPoints {
                 throw new RegistrationException(String.format("extension point [%s] should be annotated with @ExtensionPoint", type.getName()));
             }
             infos.put(type, new ExtensionPointInfo(type, annotation.version(), List.of(annotation.scenarios())));
+            warnTypesHiddenFromProxies(type);
         }
         return new ExtensionPoints(infos);
+    }
+
+    /**
+     * A proxy lives in a package of its own and cannot pass on a type that is not public: the call ends in an
+     * {@link IllegalAccessError}, for an exception only once it is thrown. A warning and no error, because calls on
+     * {@code context.first(...)} do not go through a proxy.
+     */
+    private static void warnTypesHiddenFromProxies(Class<?> point) {
+        for (Method method : methodsOf(point)) {
+            if (Modifier.isStatic(method.getModifiers())) {
+                continue;
+            }
+            List<String> hidden = Stream.concat(Stream.of(method.getReturnType()), checkedExceptionsOf(method))
+                    .filter(type -> !Modifier.isPublic(type.getModifiers()) && !Modifier.isProtected(type.getModifiers()))
+                    .map(Class::getTypeName).toList();
+            if (!hidden.isEmpty()) {
+                logger.warn("[Easy Extension] {}() of extension point [{}] returns or throws {}, which is not public: a call through an "
+                        + "injected extension point then fails with an IllegalAccessError, for an exception once it is thrown. "
+                        + "Make the type public", method.getName(), point.getName(), hidden);
+            }
+        }
+    }
+
+    /** None if a class that one of them needs is missing, e.g. of an optional dependency: without a proxy that is no problem. */
+    private static Method[] methodsOf(Class<?> point) {
+        try {
+            return point.getMethods();
+        } catch (LinkageError e) {
+            logger.debug("[Easy Extension] the methods of extension point [{}] are not checked: {}", point.getName(), e.toString());
+            return new Method[0];
+        }
+    }
+
+    /** What a proxy has to tell apart: unchecked exceptions pass anyway, and so does a subclass of another declared exception. */
+    private static Stream<Class<?>> checkedExceptionsOf(Method method) {
+        List<Class<?>> declared = List.of(method.getExceptionTypes());
+        return declared.stream().filter(type -> Stream.concat(Stream.of(RuntimeException.class, Error.class), declared.stream())
+                .noneMatch(other -> other != type && other.isAssignableFrom(type)));
     }
 
     Set<Class<?>> types() {

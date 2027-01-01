@@ -11,14 +11,16 @@ import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * What a caller sees through {@code proxy(...)} / {@code proxyAll(...)}: the implementation's own exceptions, and
- * bindings that decide who answers.
+ * What a caller sees through {@code proxy(...)}: the implementation's own exceptions, and bindings that decide who answers.
  */
 public class ProxyTest {
 
@@ -97,6 +99,29 @@ public class ProxyTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void throwUndeclared(Throwable throwable) throws T {
+        throw (T) throwable;
+    }
+
+    @Test
+    public void testWhatTheProxyDoesWithThrowablesTheMethodDoesNotDeclare() {
+        Throwable[] thrown = new Throwable[1];
+        ExtensionContext<Param> context = ExtensionContext.<Param>builder().strict(false).extensionPoint(Pay.class)
+                .defaultImplementationFor(Pay.class, () -> {
+                    ProxyTest.<RuntimeException>throwUndeclared(thrown[0]); // what Lombok's @SneakyThrows does
+                    return null;
+                }).build();
+        Pay pay = context.proxy(Pay.class);
+
+        context.runWith(Param.of("any"), () -> {
+            thrown[0] = new NoClassDefFoundError("x");
+            assertSame(thrown[0], assertThrows(NoClassDefFoundError.class, pay::pay));
+            thrown[0] = new IOException("disk"); // the one thing a JDK proxy cannot rethrow
+            assertSame(thrown[0], assertThrows(UndeclaredThrowableException.class, pay::pay).getCause());
+        });
+    }
+
     @Test
     public void testCallingWithoutABindingIsAResolutionException() {
         Pay pay = context.proxy(Pay.class);
@@ -121,44 +146,86 @@ public class ProxyTest {
         assertThrows(ResolutionException.class, () -> context.proxyAll(Runnable.class));
     }
 
-    @Test
-    public void testProxyAllIsAListViewOfTheCurrentBinding() {
-        List<Pay> all = context.proxyAll(Pay.class);
+    // ---- every kind of method an extension point may have
 
-        // no binding: only toString is safe, e.g. for logging
-        assertEquals("ExtensionProxyList[" + Pay.class.getName() + "]", all.toString());
-        ResolutionException e = assertThrows(ResolutionException.class, all::size);
-        assertEquals(Reason.NO_BINDING, e.reason());
+    public interface Converter<I, O> {
+        O convert(I input);
+    }
 
-        try (Binding ignored = context.bind(Param.of("fresh", "alipay"))) {
-            assertEquals(3, all.size());
-            assertEquals(List.of("ability-alipay", "fresh-pay", "default-pay"), all.stream().map(Pay::pay).toList());
-            assertEquals("fresh-pay", all.get(1).pay());
-            // it behaves like the list it reflects
-            assertEquals(context.all(Pay.class), all);
-            assertEquals(context.all(Pay.class).hashCode(), all.hashCode());
-            assertThrows(UnsupportedOperationException.class, () -> all.add(new DefaultPay()));
+    @ExtensionPoint
+    public interface Pricing extends Converter<String, Integer> {
+        int sum(int... amounts);
+
+        long scaled(long amount, double factor);
+
+        boolean accepts(String[] names, List<? extends Number> numbers);
+
+        void collect(List<String> target);
+
+        String find(String key);
+
+        default String describe(String key) {
+            return "<" + find(key) + ">";
         }
-        try (Binding ignored = context.bind(Param.of("retail"))) {
-            assertEquals(2, all.size());
+
+        static String unit() {
+            return "cent";
+        }
+    }
+
+    @DefaultImplementation
+    public static class DefaultPricing implements Pricing {
+        @Override
+        public Integer convert(String input) {
+            return Integer.valueOf(input);
+        }
+
+        @Override
+        public int sum(int... amounts) {
+            return IntStream.of(amounts).sum();
+        }
+
+        @Override
+        public long scaled(long amount, double factor) {
+            return Math.round(amount * factor);
+        }
+
+        @Override
+        public boolean accepts(String[] names, List<? extends Number> numbers) {
+            return names.length == numbers.size();
+        }
+
+        @Override
+        public void collect(List<String> target) {
+            target.add(Pricing.unit());
+        }
+
+        @Override
+        public String find(String key) {
+            return "known".equals(key) ? "value" : null;
         }
     }
 
     @Test
-    public void testProxyAllListOperationsWorkOnOneSnapshot() {
-        List<Pay> all = context.proxyAll(Pay.class);
+    public void testEveryKindOfMethodGoesThroughTheProxy() {
+        ExtensionContext<Param> context = Fixtures.base().extensionPoint(Pricing.class)
+                .defaultImplementation(new DefaultPricing()).strict(false).build();
+        Pricing pricing = context.proxy(Pricing.class);
+        Converter<String, Integer> converter = pricing;
 
-        try (Binding b = context.bind(Param.of("retail"))) {
-            Pay first = all.get(0);
-            assertTrue(all.contains(first));
-            assertEquals(0, all.indexOf(first));
-            assertEquals(all.size() - 1, all.lastIndexOf(all.get(all.size() - 1)));
-            assertEquals(context.current().all(Pay.class), all);
-            assertEquals(context.current().all(Pay.class).hashCode(), all.hashCode());
-            assertEquals(all.size(), all.subList(0, all.size()).size());
-            assertEquals(all.size(), all.toArray().length);
-            assertTrue(all.containsAll(List.of(first)));
-        }
+        context.runWith(Param.of("nobody"), () -> {
+            assertEquals(0, pricing.sum());
+            assertEquals(6, pricing.sum(1, 2, 3));
+            assertEquals(15L, pricing.scaled(10, 1.5));
+            assertTrue(pricing.accepts(new String[]{"a"}, List.of(1)));
+            assertEquals(42, converter.convert("42"), "through the bridge method of the generic parent");
+            assertNull(pricing.find("unknown"));
+            assertEquals("<value>", pricing.describe("known"), "a default method runs on the implementation");
+            List<String> target = new ArrayList<>();
+            pricing.collect(target);
+            assertEquals(List.of("cent"), target);
+            assertEquals("For input string: \"x\"", assertThrows(NumberFormatException.class, () -> converter.convert("x")).getMessage());
+        });
     }
 
     // ---- implementations that call extension points
@@ -229,6 +296,12 @@ public class ProxyTest {
         private static int endless(int depth) {
             return 1 + endless(depth + 1);
         }
+
+        /** Needs more room per call, which leaves fewer calls on the stack. */
+        static int endless(long a, long b, long c, long d, long e, long f) {
+            long x = a * b + c, y = d * e + f, z = a ^ f;
+            return (int) (endless(b, c, d, e, f, a) + x + y + z);
+        }
     }
 
     @Test
@@ -241,6 +314,51 @@ public class ProxyTest {
                 assertNull(e.getCause());
             }
         });
+    }
+
+    @ExtensionPoint
+    public interface Step1 {
+        int run();
+    }
+
+    @ExtensionPoint
+    public interface Step2 {
+        int run();
+    }
+
+    @ExtensionPoint
+    public interface Step3 {
+        int run();
+    }
+
+    @ExtensionPoint
+    public interface Step4 {
+        int run();
+    }
+
+    @ExtensionPoint
+    public interface Step5 {
+        int run();
+    }
+
+    @Test
+    public void testAnOverflowIsNotBlamedOnExtensionPointsThatAreCalledOnce() throws InterruptedException {
+        AtomicReference<ExtensionContext<Param>> context = new AtomicReference<>();
+        context.set(ExtensionContext.<Param>builder().strict(false)
+                .extensionPoint(Step1.class, Step2.class, Step3.class, Step4.class, Step5.class)
+                .defaultImplementationFor(Step1.class, () -> context.get().proxy(Step2.class).run())
+                .defaultImplementationFor(Step2.class, () -> context.get().proxy(Step3.class).run())
+                .defaultImplementationFor(Step3.class, () -> context.get().proxy(Step4.class).run())
+                .defaultImplementationFor(Step4.class, () -> context.get().proxy(Step5.class).run())
+                .defaultImplementationFor(Step5.class, () -> BrokenFee.endless(1, 2, 3, 4, 5, 6)).build());
+        AtomicReference<StackOverflowError> seen = new AtomicReference<>();
+        // so small a stack that its trace still shows all five calls of extension points
+        Thread thread = new Thread(null, () -> context.get().runWith(Param.of("any"),
+                () -> seen.set(assertThrows(StackOverflowError.class, () -> context.get().proxy(Step1.class).run()))), "small stack", 256 * 1024);
+        thread.start();
+        thread.join();
+
+        assertNull(seen.get().getMessage());
     }
 
     @Test

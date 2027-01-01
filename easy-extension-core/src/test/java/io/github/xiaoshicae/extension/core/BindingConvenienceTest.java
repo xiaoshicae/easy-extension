@@ -8,6 +8,7 @@ import org.junit.jupiter.api.function.Executable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static io.github.xiaoshicae.extension.core.Fixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -64,6 +65,15 @@ public class BindingConvenienceTest {
 
         assertSame(failure, e);
         assertNothingBound();
+
+        Supplier<String> failing = () -> {
+            throw failure;
+        };
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> context.callWith(Param.of("retail"), failing)));
+        assertNothingBound();
+        Resolution resolution = context.resolve(Param.of("fresh"));
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> context.callWith(resolution, failing)));
+        assertNothingBound();
     }
 
     @Test
@@ -104,6 +114,10 @@ public class BindingConvenienceTest {
     public void testBodiesMayNotBeNull() {
         assertNullArgument("body", () -> context.runWith(Param.of("retail"), null));
         assertNullArgument("body", () -> context.callWith(Param.of("retail"), null));
+        Resolution resolution = context.resolve(Param.of("retail"));
+        assertNullArgument("body", () -> context.runWith(resolution, null));
+        assertNullArgument("body", () -> context.callWith(resolution, null));
+        assertNothingBound();
         assertNullArgument("task", () -> context.wrap(null));
         assertNullArgument("delegate", () -> context.executor(null));
     }

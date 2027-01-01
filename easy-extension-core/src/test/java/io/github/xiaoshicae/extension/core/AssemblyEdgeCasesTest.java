@@ -11,6 +11,9 @@ import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,6 +56,50 @@ public class AssemblyEdgeCasesTest {
     static class OtherChildDefault implements OtherChild {
         public String parent() {
             return "other";
+        }
+    }
+
+    /** Stands for a class of an optional dependency. */
+    public static class Pdf {
+    }
+
+    @ExtensionPoint
+    public interface Report {
+        String text();
+
+        default void print(Pdf pdf) {
+        }
+    }
+
+    @DefaultImplementation
+    public static class PlainReport implements Report {
+        public String text() {
+            return "plain";
+        }
+    }
+
+    /** The classes of this test once more, but without {@link Pdf}. */
+    static class WithoutPdf extends ClassLoader {
+        WithoutPdf() {
+            super(AssemblyEdgeCasesTest.class.getClassLoader());
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (name.equals(Pdf.class.getName())) {
+                throw new ClassNotFoundException(name);
+            }
+            Class<?> loaded = findLoadedClass(name);
+            return loaded != null || !name.startsWith(AssemblyEdgeCasesTest.class.getName()) ? super.loadClass(name, resolve) : define(name);
+        }
+
+        private Class<?> define(String name) {
+            try (InputStream in = getResourceAsStream(name.replace('.', '/') + ".class")) {
+                byte[] bytes = in.readAllBytes();
+                return defineClass(name, bytes, 0, bytes.length);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
     }
 
@@ -125,6 +172,19 @@ public class AssemblyEdgeCasesTest {
     }
 
     @Test
+    public void testOnlyAProxyNeedsEveryClassOfTheSignatures() throws ReflectiveOperationException {
+        ClassLoader loader = new WithoutPdf();
+        Class<?> point = loader.loadClass(Report.class.getName());
+        Object plain = loader.loadClass(PlainReport.class.getName()).getConstructor().newInstance();
+
+        ExtensionContext<String> context = ExtensionContext.<String>builder().strict(false).extensionPoint(point).defaultImplementation(plain).build();
+
+        assertSame(plain, context.resolve("any").first(point));
+        NoClassDefFoundError e = assertThrows(NoClassDefFoundError.class, () -> context.proxy(point));
+        assertEquals(Pdf.class.getName().replace('.', '/'), e.getMessage());
+    }
+
+    @Test
     public void testNullsAreRegistrationErrors() {
         Object impl = new ParentDefault();
         Matcher<Object> matcher = param -> true;
@@ -149,6 +209,10 @@ public class AssemblyEdgeCasesTest {
                 () -> AbilityDefinition.of("ability", matcher, impl).requires((String[]) null));
         assertRegistrationError("ability codes should not be null",
                 () -> AbilityDefinition.of("ability", matcher, impl).excludes((String[]) null));
+        assertRegistrationError("ability code should not be blank",
+                () -> AbilityDefinition.of("ability", matcher, impl).requires("ability.other", null));
+        assertRegistrationError("ability code should not be blank",
+                () -> AbilityDefinition.of("ability", matcher, impl).excludes(" "));
         assertRegistrationError("point should not be null", () -> points().defaultImplementationFor(null, impl));
     }
 }

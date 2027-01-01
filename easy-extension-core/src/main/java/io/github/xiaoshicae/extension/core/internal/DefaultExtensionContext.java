@@ -56,7 +56,8 @@ final class DefaultExtensionContext<T> implements ExtensionContext<T> {
                     "no resolution is bound to thread [%s]: bind one where the call starts, e.g. context.runWith(param, () -> ...) "
                             + "or try (Binding b = context.bind(param)) { ... }; on another thread, hand the binding over with "
                             + "context.wrap(runnable) / context.executor(executor); the Spring Boot starter binds Spring MVC "
-                            + "requests by itself once a MatcherParamResolver bean exists",
+                            + "requests by itself once a MatcherParamResolver bean exists, except for paths left out by "
+                            + "easy-extension.session-include-path-patterns / session-exclude-path-patterns",
                     threadLabel(Thread.currentThread())));
         }
         return stack.peek().resolution();

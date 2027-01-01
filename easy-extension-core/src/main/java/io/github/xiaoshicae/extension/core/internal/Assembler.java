@@ -47,8 +47,8 @@ public final class Assembler {
                 businesses.values().stream().map(b -> new BusinessInfo(b.code(), b.provider().userClass(), List.copyOf(b.provider().points()), b.mounts())).toList(),
                 defaults.infos(),
                 MatcherParamType.determine(abilities, businesses, explicitMatcherParamType));
-        logger.info("[Easy Extension] context built: {} extension points, {} default implementations, {} abilities, {} businesses",
-                points.types().size(), defaults.infos().size(), abilities.size(), businesses.size());
+        logger.info("[Easy Extension] context built: {} extension points, {} default implementations, {} abilities, {} businesses {}",
+                points.types().size(), defaults.infos().size(), abilities.size(), businesses.size(), businesses.keySet());
         return new DefaultExtensionContext<>(new Registry<>(abilities, businesses, defaults.byPoint(), strict, catalog));
     }
 
@@ -63,8 +63,9 @@ public final class Assembler {
             Registry.AbilityEntry<T> entry = new Registry.AbilityEntry<>(definition.code(), definition.matcher(),
                     new Provider(definition.implementation(), definition.implementationClass(), implemented),
                     List.copyOf(definition.requires()), List.copyOf(definition.excludes()));
-            if (abilities.putIfAbsent(definition.code(), entry) != null) {
-                throw new RegistrationException(label + " already registered");
+            Registry.AbilityEntry<T> other = abilities.putIfAbsent(definition.code(), entry);
+            if (other != null) {
+                throw alreadyRegistered(label, other.provider(), entry.provider());
             }
         }
         AbilityConstraints.checkDeclarations(abilities);
@@ -89,8 +90,9 @@ public final class Assembler {
             Set<String> mounted = mountedAbilities(definition, abilities);
             Registry.BusinessEntry<T> entry = new Registry.BusinessEntry<>(code, definition.matcher(),
                     new Provider(definition.implementation(), definition.implementationClass(), implemented), withSelf(definition.mounts()));
-            if (businesses.putIfAbsent(code, entry) != null) {
-                throw new RegistrationException(label + " already registered");
+            Registry.BusinessEntry<T> other = businesses.putIfAbsent(code, entry);
+            if (other != null) {
+                throw alreadyRegistered(label, other.provider(), entry.provider());
             }
             AbilityConstraints.checkMounted(code, mounted, abilities);
             if (!placesItself(definition.mounts())) {
@@ -111,7 +113,8 @@ public final class Assembler {
                 }
                 hasSelf = true;
             } else if (!abilities.containsKey(mount.abilityCode())) {
-                throw new RegistrationException(String.format("business [%s] uses ability [%s] which is not registered",
+                throw new RegistrationException(String.format(
+                        "business [%s] uses ability [%s] which is not registered: register it, or add its package to the scan",
                         definition.code(), mount.abilityCode()));
             } else if (!mounted.add(mount.abilityCode())) {
                 throw new RegistrationException(String.format("business [%s] uses ability [%s] more than once",
@@ -119,6 +122,14 @@ public final class Assembler {
             }
         }
         return mounted;
+    }
+
+    private static RegistrationException alreadyRegistered(String label, Provider first, Provider second) {
+        String one = first.userClass().getName();
+        String other = second.userClass().getName();
+        return new RegistrationException(label + " already registered: " + (one.equals(other)
+                ? String.format("[%s] uses this code twice, e.g. scanned and declared as a bean", one)
+                : String.format("both [%s] and [%s] use this code", one, other)));
     }
 
     private static boolean placesItself(List<MountInfo> mounts) {

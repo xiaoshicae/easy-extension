@@ -28,7 +28,8 @@ public interface Resolution {
 
     /**
      * All implementations of the extension point in precedence order, the default implementation last.
-     * Never empty: the default implementation takes part even if a business or an ability matched.
+     * Never empty: the default implementation takes part even if a business or an ability matched. An object with several
+     * roles, e.g. an ability that is the default implementation as well, is listed once, where it comes first.
      */
     <E> List<E> all(Class<E> point);
 

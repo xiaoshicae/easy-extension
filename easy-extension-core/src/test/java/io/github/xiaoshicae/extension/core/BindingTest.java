@@ -6,6 +6,7 @@ import io.github.xiaoshicae.extension.core.exception.ResolutionException.Reason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -25,9 +26,11 @@ public class BindingTest {
         assertEquals(Reason.NO_BINDING, e.reason());
         assertTrue(e.getMessage().startsWith("no resolution is bound to thread [" + Thread.currentThread().getName() + "]: bind one where the call starts"),
                 e.getMessage());
-        // the message says what to do, for the entry point and for other threads
+        // the message says what to do, for the entry point, for other threads and for HTTP requests that are not bound
         assertTrue(e.getMessage().contains("context.runWith(param, () -> ...)"), e.getMessage());
         assertTrue(e.getMessage().contains("context.wrap(runnable)"), e.getMessage());
+        assertTrue(e.getMessage().endsWith("once a MatcherParamResolver bean exists, except for paths left out by "
+                + "easy-extension.session-include-path-patterns / session-exclude-path-patterns"), e.getMessage());
     }
 
     @Test
@@ -77,6 +80,18 @@ public class BindingTest {
         context.bind(Param.of("fresh"));
         outer.close();
         assertThrows(ResolutionException.class, () -> context.current());
+    }
+
+    @Test
+    public void testClosingADroppedBindingLateLeavesTheRemainingOneAlone() {
+        try (Binding outer = context.bind(Param.of("retail"))) {
+            Binding middle = context.bind(Param.of("fresh"));
+            Binding inner = context.bind(Param.of("fresh"));
+            middle.close(); // drops inner, too
+            inner.close();
+            assertSame(outer.resolution(), context.current());
+        }
+        assertFalse(context.isBound());
     }
 
     @Test
@@ -197,5 +212,24 @@ public class BindingTest {
         other.join();
 
         assertNull(failure[0]);
+    }
+
+    @Test
+    public void testNothingStaysOnAPooledThreadAfterTheLastClose() throws Exception {
+        ExtensionContext<Param> context = Fixtures.base().business(new RetailBusiness()).build();
+        Field field = context.getClass().getDeclaredField("bindings");
+        field.setAccessible(true);
+        ThreadLocal<?> bindings = (ThreadLocal<?>) field.get(context);
+
+        Binding outer = context.bind(Param.of("retail"));
+        Binding inner = context.bind(Param.of("retail"));
+        inner.close();
+        assertNotNull(bindings.get());
+        outer.close();
+        assertNull(bindings.get());
+
+        context.bind(Param.of("retail"));
+        context.clear();
+        assertNull(bindings.get());
     }
 }

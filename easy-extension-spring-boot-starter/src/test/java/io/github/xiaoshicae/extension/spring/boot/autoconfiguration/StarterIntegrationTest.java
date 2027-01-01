@@ -252,8 +252,8 @@ public class StarterIntegrationTest {
                     .run(context -> {
                         ResolutionException e = assertThrows(ResolutionException.class, () -> extensionContext(context).resolve(new Param("retail")));
                         assertEquals(ResolutionException.Reason.MULTIPLE_BUSINESSES_MATCHED, e.reason(), "allow-unknown-business=" + allowUnknown);
-                        assertEquals("multiple business found, matched business codes: [biz.retail, biz.retail.2]", e.getMessage(),
-                                "allow-unknown-business=" + allowUnknown);
+                        assertTrue(e.getMessage().startsWith("multiple business found, matched business codes: [biz.retail, biz.retail.2]; "),
+                                "allow-unknown-business=" + allowUnknown + ": " + e.getMessage());
                     });
         }
     }
@@ -267,7 +267,8 @@ public class StarterIntegrationTest {
                     assertNull(context.getStartupFailure());
                     ResolutionException e = assertThrows(ResolutionException.class, () -> extensionContext(context).resolve(new Param("retail")));
                     assertEquals(ResolutionException.Reason.MULTIPLE_BUSINESSES_MATCHED, e.reason());
-                    assertEquals("multiple business found, matched business codes: [biz.retail, biz.retail.2]", e.getMessage());
+                    assertTrue(e.getMessage().startsWith("multiple business found, matched business codes: [biz.retail, biz.retail.2]; "),
+                            e.getMessage());
                 });
     }
 

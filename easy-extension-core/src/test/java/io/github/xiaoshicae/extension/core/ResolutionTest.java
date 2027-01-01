@@ -62,6 +62,53 @@ public class ResolutionTest {
     }
 
     @Test
+    public void testOnlyTheAbilitiesOfTheMatchedBusinessAreAskedAndEachOfThemOnce() {
+        Map<String, AtomicInteger> asked = new LinkedHashMap<>();
+        ExtensionContextBuilder<Param> builder = Fixtures.base().strict(false);
+        for (String code : List.of("ability.mounted", "ability.other")) {
+            asked.put(code, new AtomicInteger());
+            builder.ability(AbilityDefinition.of(code, param -> {
+                asked.get(code).incrementAndGet();
+                return true;
+            }, new AlipayAbility()));
+        }
+        ExtensionContext<Param> context = builder
+                .business(BusinessDefinition.<Param>of("biz.a", param -> "a".equals(param.tenant()), new Object()).ability("ability.mounted"))
+                .business(BusinessDefinition.<Param>of("biz.b", param -> "b".equals(param.tenant()), new Object()).ability("ability.other"))
+                .build();
+
+        assertEquals(2, context.resolve(Param.of("a")).all(Pay.class).size());
+        assertEquals("{ability.mounted=1, ability.other=0}", asked.toString());
+        assertEquals(1, context.resolve(Param.of("nobody")).all(Pay.class).size());
+        assertEquals("{ability.mounted=1, ability.other=0}", asked.toString(), "no business, no abilities");
+    }
+
+    /** Equal to every other ability with the same percentage. */
+    public record Discount(int percent) implements Pay {
+        @Override
+        public String pay() {
+            return percent + "%";
+        }
+    }
+
+    @Test
+    public void testAbilitiesThatAreEqualBothTakePart() {
+        ExtensionContext<Param> context = Fixtures.base()
+                .ability(AbilityDefinition.of("ability.ten", param -> true, new Discount(10)))
+                .ability(AbilityDefinition.of("ability.ten.more", param -> true, new Discount(10)))
+                .business(BusinessDefinition.<Param>of("biz", param -> true, new Object()).ability("ability.ten").ability("ability.ten.more")).build();
+
+        assertEquals(List.of("10%", "10%", "default-pay"), context.resolve(Param.of("any")).all(Pay.class).stream().map(Pay::pay).toList());
+    }
+
+    @Test
+    public void testAllCannotBeModified() {
+        List<Pay> all = Fixtures.base().business(new RetailBusiness()).build().resolve(Param.of("retail")).all(Pay.class);
+        assertThrows(UnsupportedOperationException.class, () -> all.remove(0));
+        assertEquals(2, all.size());
+    }
+
+    @Test
     public void testExplainShowsWhoWouldAnswer() {
         ExtensionContext<Param> context = Fixtures.base().business(new FreshBusiness()).build();
 
@@ -101,13 +148,18 @@ public class ResolutionTest {
         assertTrue(e.getMessage().startsWith("no business matched: the matcher param is null, 1 business(es) registered"), e.getMessage());
     }
 
+    private static String severalMatched(String codes) {
+        return "multiple business found, matched business codes: [" + codes + "]; only one may match a request: narrow their match methods. "
+                + "If the param can already carry a business code, compare it first and work the business out only when it is empty";
+    }
+
     @Test
     public void testStrictModeRejectsSeveralBusinesses() {
         ExtensionContext<Param> context = Fixtures.base().business(new RetailBusiness()).business(new SecondRetailBusiness()).build();
 
         ResolutionException e = assertThrows(ResolutionException.class, () -> context.resolve(Param.of("retail")));
         assertEquals(Reason.MULTIPLE_BUSINESSES_MATCHED, e.reason());
-        assertEquals("multiple business found, matched business codes: [biz.retail, biz.retail.2]", e.getMessage());
+        assertEquals(severalMatched("biz.retail, biz.retail.2"), e.getMessage());
     }
 
     @Test
@@ -128,7 +180,7 @@ public class ResolutionTest {
 
         ResolutionException e = assertThrows(ResolutionException.class, () -> context.resolve(Param.of("retail")));
         assertEquals(Reason.MULTIPLE_BUSINESSES_MATCHED, e.reason());
-        assertEquals("multiple business found, matched business codes: [biz.a, biz.b, biz.c]", e.getMessage());
+        assertEquals(severalMatched("biz.a, biz.b, biz.c"), e.getMessage());
         calls.forEach((code, count) -> assertEquals(1, count.get(), code + " matcher calls"));
     }
 
@@ -140,7 +192,7 @@ public class ResolutionTest {
 
         ResolutionException e = assertThrows(ResolutionException.class, () -> context.resolve(Param.of("retail")));
         assertEquals(Reason.MULTIPLE_BUSINESSES_MATCHED, e.reason());
-        assertEquals("multiple business found, matched business codes: [biz.retail, biz.retail.2]", e.getMessage());
+        assertEquals(severalMatched("biz.retail, biz.retail.2"), e.getMessage());
     }
 
     @Test
@@ -166,6 +218,11 @@ public class ResolutionTest {
         ResolutionException e = assertThrows(ResolutionException.class, () -> resolution.first(Runnable.class));
         assertEquals(Reason.EXTENSION_NOT_FOUND, e.reason());
         assertEquals("extension point [java.lang.Runnable] is not registered", e.getMessage());
+        // the business does implement this one, which is no extension point
+        assertEquals("extension point [" + Matcher.class.getName() + "] is not registered",
+                assertThrows(ResolutionException.class, () -> resolution.first(Matcher.class)).getMessage());
+        assertEquals("extension point [" + Matcher.class.getName() + "] is not registered",
+                assertThrows(ResolutionException.class, () -> resolution.explain(Matcher.class)).getMessage());
     }
 
     @Test
@@ -200,5 +257,37 @@ public class ResolutionTest {
 
         assertEquals(List.of("retail-pay", "shared-pay"),
                 context.resolve(Param.of("any")).all(Pay.class).stream().map(Pay::pay).toList());
+    }
+
+    @Test
+    public void testTheTraceMeasuresHowLongTheResolutionTook() {
+        ExtensionContext<Param> context = Fixtures.base().business(new RetailBusiness()).build();
+        long start = System.nanoTime();
+        long cost = context.resolve(Param.of("retail")).trace().costNanos();
+        long elapsed = System.nanoTime() - start;
+
+        assertTrue(cost >= 0 && cost <= elapsed, cost + " of " + elapsed + " ns");
+        assertEquals(2, new ResolveTrace("biz", List.of(), List.of(), 2_900_000).costMillis());
+    }
+
+    @Test
+    public void testAnExplanationIsReadable() {
+        ExtensionContext<Param> context = Fixtures.base().business(new RetailBusiness()).build();
+        ExtensionExplanation<Ship> explanation = context.resolve(Param.of("retail", "alipay", "fast")).explain(Ship.class);
+
+        assertEquals(List.of("business(biz.retail, position=0, impl=<none>)", "ability(ability.alipay, position=1, impl=<none>)",
+                        "ability(ability.fast-ship, position=2, impl=FastShipAbility)",
+                        "default(" + DefaultShip.class.getName() + ", position=3, impl=DefaultShip)"),
+                explanation.candidates().stream().map(Object::toString).toList());
+        assertEquals("ability.fast-ship", explanation.selected().code());
+    }
+
+    @Test
+    public void testTheDefaultImplementationIsExplainedAfterAbilitiesThatDoNotTakePart() {
+        ExtensionContext<Param> context = Fixtures.base().business(BusinessDefinition.<Param>of("biz.last", param -> true, new RetailBusiness())
+                .ability("ability.alipay").ability("ability.fast-ship").self()).build();
+
+        assertEquals(List.of("business(biz.last, position=2, impl=RetailBusiness)", "default(" + DefaultPay.class.getName() + ", position=3, impl=DefaultPay)"),
+                context.resolve(Param.of("any")).explain(Pay.class).candidates().stream().map(Object::toString).toList());
     }
 }
