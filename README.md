@@ -89,7 +89,7 @@ public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
 }
 ```
 
-每个业务用 `match` 认领自己的请求,新增业务只加一个类。
+每个业务用 `match` 认领自己的请求,新增业务只加一个类。要看订单内容才知道归谁时,见[根据订单识别业务](#根据订单识别业务)。
 
 ### 4. 告诉框架"这个请求是谁"
 
@@ -126,16 +126,14 @@ public class OrderController {
 
 ## 用能力复用实现
 
-多个业务都要"包邮"时,把它写成**能力**,由业务挂载。能力也有自己的 `match`,决定它对这个请求是否生效;只有业务码往往不够判断,这时换成自己的参数类型:
+多个业务都要"包邮"时,把它写成**能力**,由业务挂载。能力也有自己的 `match`,写明它**在什么条件下生效**;只有业务码往往不够判断,这时换成自己的参数类型:
 
 ```java
-public record OrderMatchParam(String bizCode, Set<String> abilityCodes) {}
+public record OrderMatchParam(String bizCode, String memberLevel) {}
 
 @Ability(code = "ability.free-shipping")
 public class FreeShippingAbility implements Matcher<OrderMatchParam>, FreightCalcExtension {
-    public boolean match(OrderMatchParam param) {          // 这个请求是否启用该能力
-        return param.abilityCodes().contains("free-shipping");
-    }
+    public boolean match(OrderMatchParam param) { return "SVIP".equals(param.memberLevel()); }   // SVIP 会员包邮
     public BigDecimal calcFreight(OrderContext ctx) { return BigDecimal.ZERO; }
 }
 
@@ -151,12 +149,12 @@ public class RetailBusiness implements Matcher<OrderMatchParam>, FreightCalcExte
 ```java
 @Bean
 MatcherParamResolver<OrderMatchParam> resolver() {
-    return request -> {
-        String[] abilities = request.getParameterValues("ability");
-        return new OrderMatchParam(request.getHeader("X-Biz-Code"), abilities == null ? Set.of() : Set.copyOf(List.of(abilities)));
-    };
+    return request -> new OrderMatchParam(request.getHeader("X-Biz-Code"),
+            (String) request.getAttribute("memberLevel"));          // 登录过滤器查出来放进去的
 }
 ```
+
+**参数里只放事实,要不要生效由能力自己判断。** 不要让请求直接传"启用哪些能力",否则调用方自己就能打开包邮。
 
 `abilities` 的**顺序就是优先级**,越靠前越优先;`Self.class` 代表业务自己。上例包邮能力排在 `Self` 之前,所以会覆盖零售自己的运费。
 
@@ -226,11 +224,44 @@ public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
 ```java
 @KafkaListener(topics = "orders")
 public void onOrder(OrderMessage msg) {
-    context.runWith(new OrderMatchParam(msg.getBizCode(), Set.of()), () -> orderService.handle(msg));
+    context.runWith(new OrderMatchParam(msg.getBizCode(), msg.getMemberLevel()), () -> orderService.handle(msg));
 }
 ```
 
 框架背后做了什么、各种入口(含 gRPC)的完整写法、怎么看日志和排查 `NO_BINDING`,见 [绑定指南](doc/binding.md)。
+
+### 根据订单识别业务
+
+业务码可以由调用方传来,也可以由 `match` 根据订单算出来。这时把订单本身作为匹配参数:下单时识别一次,把业务码存到订单上,后面的流程直接用。
+
+```java
+@Business(code = LiveBusiness.CODE)
+public class LiveBusiness implements Matcher<Order>, FreightCalcExtension {
+    static final String CODE = "biz.live";
+
+    public boolean match(Order order) {
+        if (order.getBizCode() != null) {
+            return CODE.equals(order.getBizCode());      // 订单上已有业务码(下单时存的,或调用方传的):只比码
+        }
+        return "live-room".equals(order.getChannel());   // 还没有:根据订单算
+    }
+    public BigDecimal calcFreight(OrderContext ctx) { return new BigDecimal("6.00"); }
+}
+```
+
+```java
+context.runWith(order, () -> {                           // 下单:识别出业务,存到订单上
+    order.setBizCode(context.current().trace().matchedBusinessCode());
+    orderService.place(order);
+});
+
+context.runWith(order, () -> orderService.refund(order)); // 支付、退款:写法相同,用的是订单上的业务码
+```
+
+- **每个业务都要先比码,再计算。** 漏了的话,带着别的业务码的订单也可能命中它,两个业务同时匹配就会报错;下单后渠道变了,退款时又会找不到它。业务多时,把这个判断收进 `Order` 的一个方法里。
+- **`match` 里只看订单上已有的字段,不要查库、调远程或调用扩展点,并且要判空。** 每次绑定都会把所有业务的 `match` 问一遍,其中一个抛异常,别的业务也会失败。
+- **能力每次绑定都会重新判断。** 会员等级这类条件要以下单时为准的话,也要存到订单上。
+- **一个应用只有一种匹配参数。** 用了 `Order`,`MatcherParamResolver` 返回的也得是 `Order`,只填业务码就行。订单在请求体里的接口,进控制器之前还没有订单:加进 `session-exclude-path-patterns`,拿到订单后再 `runWith`。
 
 ### 编程式调用
 
