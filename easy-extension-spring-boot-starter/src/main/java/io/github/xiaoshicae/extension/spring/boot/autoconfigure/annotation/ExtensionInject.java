@@ -27,8 +27,9 @@ import java.lang.annotation.Target;
  * </p>
  * <p>
  * No other type is supported: a {@code Set<X>}, an {@code X[]} or a class fails the startup, too. {@code Optional<X>} and
- * {@code ObjectProvider<X>} parameters are an exception: they contain the proxy of {@code X}. Do not wrap a {@code List<X>}
- * that way, it would contain all beans of the type.
+ * {@code ObjectProvider<X>} parameters are an exception: they contain the proxy of {@code X}. Only the {@code stream()} of an
+ * {@code ObjectProvider<X>}, or a loop over it, has all beans of the type. Anything else in them is an error as well, for an
+ * {@code ObjectProvider} once it is used. A {@code List<X>} does not need them: it always has the default implementation.
  * </p>
  * <p>
  * For {@code X} itself, the types that its methods return and the checked exceptions that they declare have to be public,

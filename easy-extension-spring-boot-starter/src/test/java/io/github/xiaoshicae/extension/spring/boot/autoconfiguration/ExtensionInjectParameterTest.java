@@ -11,6 +11,7 @@ import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Doma
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.DomainConfig;
 import io.github.xiaoshicae.extension.spring.boot.minimalfixture.MinimalConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -126,6 +127,27 @@ public class ExtensionInjectParameterTest {
         }
     }
 
+    public static class OptionalListConsumer {
+        public OptionalListConsumer(@ExtensionInject Optional<List<Pay>> optional) {
+        }
+    }
+
+    public static class OptionalRawListConsumer {
+        public OptionalRawListConsumer(@ExtensionInject @SuppressWarnings("rawtypes") Optional<List> optional) {
+        }
+    }
+
+    public static class OptionalClassConsumer {
+        public OptionalClassConsumer(@ExtensionInject Optional<RetailBusiness> optional) {
+        }
+    }
+
+    public static class UsedProviderConsumer {
+        public UsedProviderConsumer(@ExtensionInject ObjectProvider<Map<String, Pay>> provider) {
+            provider.getIfAvailable();
+        }
+    }
+
     public static class SetOrNothingConsumer {
         @Autowired(required = false)
         public SetOrNothingConsumer(@ExtensionInject Set<Pay> set) {
@@ -135,12 +157,27 @@ public class ExtensionInjectParameterTest {
         }
     }
 
+    public static class OptionalListOrNothingConsumer {
+        @Autowired(required = false)
+        public OptionalListOrNothingConsumer(@ExtensionInject Optional<List<Pay>> optional) {
+        }
+
+        public OptionalListOrNothingConsumer() {
+        }
+    }
+
     /** Spring would inject the beans of the type, whatever the business is. */
     @Test
     public void testAParameterOfAnUnsupportedTypeIsAnError() {
         Map.of(SetConsumer.class, "java.util.Set<" + Pay.class.getName() + ">", ArrayConsumer.class, Pay.class.getName() + "[]",
                 ClassConsumer.class, RetailBusiness.class.getName(), RawListConsumer.class, "java.util.List<?>",
-                SetOrNothingConsumer.class, "java.util.Set<" + Pay.class.getName() + ">").forEach((consumer, type) ->
+                SetOrNothingConsumer.class, "java.util.Set<" + Pay.class.getName() + ">",
+                OptionalListConsumer.class, "java.util.Optional<java.util.List<" + Pay.class.getName() + ">>",
+                OptionalListOrNothingConsumer.class, "java.util.Optional<java.util.List<" + Pay.class.getName() + ">>",
+                OptionalRawListConsumer.class, "java.util.Optional<java.util.List<?>>",
+                OptionalClassConsumer.class, "java.util.Optional<" + RetailBusiness.class.getName() + ">",
+                UsedProviderConsumer.class, ObjectProvider.class.getName() + "<java.util.Map<java.lang.String, " + Pay.class.getName() + ">>"
+        ).forEach((consumer, type) ->
                 runner.withUserConfiguration(consumer).run(context -> {
                     assertNotNull(context.getStartupFailure(), consumer.getSimpleName());
                     Throwable cause = NestedExceptionUtils.getMostSpecificCause(context.getStartupFailure());
@@ -148,6 +185,52 @@ public class ExtensionInjectParameterTest {
                     assertTrue(cause.getMessage().startsWith("constructor parameter 0 of [" + consumer.getName() + "]: " + unsupported(type)),
                             cause.getMessage());
                 }));
+    }
+
+    public static class ListProviderConsumer {
+        final ObjectProvider<List<Pay>> provider;
+
+        public ListProviderConsumer(@ExtensionInject ObjectProvider<List<Pay>> provider) {
+            this.provider = provider;
+        }
+    }
+
+    /** Spring looks for what is in an {@code ObjectProvider} when it is asked for it, and not before. */
+    @Test
+    public void testAnObjectProviderOfAnUnsupportedTypeIsAnErrorOnceItIsUsed() {
+        runner.withUserConfiguration(ListProviderConsumer.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            ObjectProvider<List<Pay>> provider = context.getBean(ListProviderConsumer.class).provider;
+            for (Executable use : List.<Executable>of(provider::getObject, provider::getIfAvailable, provider::getIfUnique, provider::stream)) {
+                BeanCreationException e = assertThrows(BeanCreationException.class, use);
+                assertTrue(e.getMessage().startsWith("constructor parameter 0 of [" + ListProviderConsumer.class.getName() + "]: "
+                        + unsupported(ObjectProvider.class.getName() + "<java.util.List<" + Pay.class.getName() + ">>")), e.getMessage());
+            }
+        });
+    }
+
+    public static class OptionalUnscannedConsumer {
+        final List<Optional<?>> optionals;
+        final List<ObjectProvider<?>> providers;
+
+        public OptionalUnscannedConsumer(@ExtensionInject Optional<MinimalConfig.Greeting> one,
+                                         @ExtensionInject Optional<List<MinimalConfig.Greeting>> several,
+                                         @ExtensionInject ObjectProvider<MinimalConfig.Greeting> provider,
+                                         @ExtensionInject ObjectProvider<List<MinimalConfig.Greeting>> listProvider) {
+            optionals = List.of(one, several);
+            providers = List.of(provider, listProvider);
+        }
+    }
+
+    /** That is what they are for: a library may use an extension point that not every application has. */
+    @Test
+    public void testAnOptionalAndAnObjectProviderAreEmptyWithoutTheExtensionPoint() {
+        runner.withUserConfiguration(OptionalUnscannedConsumer.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            OptionalUnscannedConsumer consumer = context.getBean(OptionalUnscannedConsumer.class);
+            consumer.optionals.forEach(optional -> assertTrue(optional.isEmpty()));
+            consumer.providers.forEach(provider -> assertNull(provider.getIfAvailable()));
+        });
     }
 
     private static String unsupported(String type) {
