@@ -111,7 +111,7 @@ mvn test
 
 ## CI / Hook 关联
 
-- `.claude/hooks/stop-check.sh` 在 Claude 改完代码后跑 `mvn -pl <modules> -amd test`
+- `.claude/hooks/stop-check.sh` 在 Claude 改完代码后跑 `mvn -pl <modules> -am -amd test`
 - `/push` skill 会跑完整测试
 - `/commit` 不跑测试(轻量)
 - CI 的 `spring-boot` 任务用新版 Spring Boot 再跑一遍全部测试。class 文件仍按 pom 里的版本编译,和发布的 jar 一致;Spring Boot 出新版本后,更新 `.github/workflows/ci.yml` 里的 `version` 列表

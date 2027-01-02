@@ -39,10 +39,10 @@ mvn -q -pl <changed-modules> -am test-compile -Dgpg.skip=true
 #### 2.2 测试 + 反向依赖(跨模块影响)
 
 ```bash
-mvn -q -pl <changed-modules> -amd test -Dgpg.skip=true
+mvn -q -pl <changed-modules> -am -amd test -Dgpg.skip=true
 ```
 
-`-amd` (also-make-dependents) 把改动模块的**下游模块**也一起跑测试。例:改 `easy-extension-core` 会触发 4 个 starter 的测试。
+`-amd` (also-make-dependents) 把改动模块的**下游模块**也一起跑测试。例:改 `easy-extension-core` 会触发 4 个 starter 的测试。`-am` 让上游模块取自当前代码;不加的话,Maven 用 `~/.m2` 里已发布的同版本 jar,下游测试会误报失败。
 
 #### 2.3 安全扫描
 
