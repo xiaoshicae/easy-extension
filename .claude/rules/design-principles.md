@@ -107,6 +107,7 @@
 | 扩展点调用自己造成的无限递归不设层数上限,真溢出时才在异常里说明原因和改法 | 固定上限会误伤正常的深递归,栈小时又等不到上限就先溢出(`ProxyTest`、`BuildOnDefaultTest`) |
 | `@ExtensionInject` 写在不支持类型的参数上(如 `Set<X>`),5.3.0 起启动失败,和写在字段上一样 | 5.2.0 只告警,原定 6.0 才失败;维护者 2027-01-02 决定提前,不发 6.0;`ExtensionInjectParameterTest` |
 | 扩展点的方法返回或抛出非 public 类型时,只拒绝用 `@ExtensionInject` 注入单个 `X`;`List<X>`、`Map<String, X>`、`Optional<X>`、`ObjectProvider<X>`、`context.proxy` 都不检查 | 代理类在另一个包里,这样的调用会以 `IllegalAccessError` 结束。检查不能放在创建代理时:有的组件启动时对每个 Bean 调一遍 `getBean`,只用 `List<X>` 的应用也会因此建出代理而起不来。5.2.0 要到调用时才出错,5.3.0 起启动失败,维护者 2027-01-02 决定;`HiddenTypesTest` |
+| 扫描不使用 Spring Boot 的 `TypeExcludeFilter`:写在测试类里面的 `@Business` 会被其他测试扫到,`@ExtensionScan` 写在启动类上时切片测试启动失败。两者都只在文档里说明 | 原型只改 4 行,现有测试全部通过,但有两种写法的测试会失效:靠扫描找到自己内部类的,以及在切片测试里手工引入 `EasyExtensionAutoConfiguration` 的。维护者 2027-01-02 确认 |
 | 管理后台只有 `easy-extension.admin.enable=true` 才启用,不做"配了认证就自动启用" | 原则 6、7;维护者 2026-12-30 决定;`AdminWebTest` |
 
 ## 提设计建议之前

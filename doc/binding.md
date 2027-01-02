@@ -81,14 +81,16 @@ easy-extension:
 
 **静态资源、404 和跳转不需要业务**:它们不经过应用的控制器,所以严格模式下没带业务身份也照常返回,包括静态文件、欢迎页、没有任何处理器的地址(404),以及只做 `forward:` / `redirect:` 的视图控制器(`forward` 的目标会再次经过拦截器,目标是接口时仍然需要业务)。请求匹配到业务时照常绑定。渲染模板的视图控制器可能用到扩展点,和接口一样需要业务。resolver 自己抛出的异常、匹配到多个业务,对这些请求也仍然是错误。应用自己的拦截器如果对这些请求也执行,不能依赖绑定:没有绑定时调用扩展点会报 `NO_BINDING`。严格模式不是访问控制:不能公开的文件要有自己的鉴权。
 
-**没匹配到业务会怎样**:严格模式(缺省)下 `preHandle` 抛 `ResolutionException`(`NO_BUSINESS_MATCHED` 等),按 Spring 的常规异常处理,缺省是 500。想返回 4xx,写一个 `@ExceptionHandler`:
+**没匹配到业务会怎样**:严格模式(缺省)下 `preHandle` 抛 `ResolutionException`(`NO_BUSINESS_MATCHED` 等),按 Spring 的常规异常处理,缺省是 500。没有业务认领多半是请求的问题,想返回 4xx,写一个 `@ExceptionHandler`。其他原因(匹配到多个业务、没有绑定)是代码或配置的问题,仍然返回 500:
 
 ```java
 @RestControllerAdvice
 class ExtensionErrors {
     @ExceptionHandler(ResolutionException.class)
     ResponseEntity<String> handle(ResolutionException e) {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(e.reason().name());   // 详情写日志:异常信息可能含业务 code,不要返回给调用方
+        HttpStatus status = e.reason() == ResolutionException.Reason.NO_BUSINESS_MATCHED
+                ? HttpStatus.UNPROCESSABLE_CONTENT : HttpStatus.INTERNAL_SERVER_ERROR;
+        return ResponseEntity.status(status).body(e.reason().name());   // 详情写日志:异常信息可能含业务 code,不要返回给调用方
     }
 }
 ```
@@ -172,6 +174,14 @@ public void settle() {
 }
 ```
 
+**事务**:绑定要包在事务外面。`@TransactionalEventListener` 缺省在事务提交之后执行,绑定写在事务里面的话,那时已经解除,监听器里调用扩展点会报 `NO_BINDING`。Spring 只把这个异常记到日志里,事务已经提交,调用方不会收到异常。
+
+```java
+context.runWith(param, () -> orderService.pay(order));   // pay 上有 @Transactional:先绑定,再开启事务
+```
+
+Spring MVC 请求自动绑定时,绑定包住整个控制器方法,没有这个问题。
+
 **测试**
 
 ```java
@@ -233,7 +243,7 @@ Spring 管理的线程池:设置 `easy-extension.async-propagation=true`,`@Async
 `ResolutionException: no resolution is bound to thread [...]`(`NO_BINDING`)——当前线程上没有绑定。逐条检查:
 
 1. 这条调用的入口是什么?Spring MVC 请求会自动绑定(前提是声明了 `MatcherParamResolver` Bean,看启动日志有没有 `HTTP binding is on`);其他入口要自己 `runWith`。
-2. 是不是在 Servlet 过滤器、拦截器 `preHandle` 之前、或你自己的线程/线程池里?换线程要交接(第 5 节)。
+2. 是不是在 Servlet 过滤器、拦截器 `preHandle` 之前、或应用自己的线程/线程池里?换线程要交接(第 5 节)。在 `@TransactionalEventListener` 里时,看绑定是不是写在了事务里面(第 4 节)。
 3. 路径是否被 `session-exclude-path-patterns` 排除,或不在 `session-include-path-patterns` 里?
 4. `context.isBound()` 能在可疑位置直接回答"这里有没有绑定";`context.current()` 可以直接打印(`Resolution[business=..., chain=[...]]`)。
 5. 打开 `Resolver` 和 web 包的 DEBUG 日志(第 3 节),看每个请求绑定了谁。
