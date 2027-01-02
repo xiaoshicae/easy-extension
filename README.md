@@ -89,7 +89,7 @@ public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
 }
 ```
 
-每个业务用 `match` 认领自己的请求,新增业务只加一个类。
+每个业务用 `match` 认领自己的请求,新增业务只加一个类。要看订单内容才知道归谁时,见[根据订单识别业务](#根据订单识别业务)。
 
 ### 4. 告诉框架"这个请求是谁"
 
@@ -100,7 +100,12 @@ MatcherParamResolver<String> resolver() {
 }
 ```
 
-声明这个 Bean 后,starter 会在每个 Spring MVC 请求开始时选出业务,并**绑定到处理线程**,请求结束时解绑。
+```yaml
+easy-extension:
+  session-include-path-patterns: [/checkout]             # 哪些接口要带业务身份;不配就是全部接口
+```
+
+这些接口的请求开始时,starter 选出业务并**绑定到处理线程**,请求结束时解绑。其他接口(登录、普通查询)不受影响,但在里面直接调用扩展点会报 `NO_BINDING`:新接口要用扩展点时,记得加进来。
 
 ### 5. 注入使用
 
@@ -120,22 +125,20 @@ public class OrderController {
 
 到这里已经能用了,下面的内容按需再看。
 
-**不是每个接口都要走扩展点?** 用 `easy-extension.session-include-path-patterns`(只绑定这些)和 `session-exclude-path-patterns`(这些不绑定)圈定范围。范围外的接口不调用 resolver,也不要求带身份;范围内的接口,没匹配到业务默认会报错,所以不用扩展点的接口(健康检查、普通查询)请排除。启动日志会写明生效的范围(`HTTP binding is on: ...`)。
+**大部分接口都用扩展点?** 反过来配:不写 `session-include-path-patterns`,用 `session-exclude-path-patterns` 列出不需要业务身份的接口。`/actuator/**` 本来就不受影响,不用列。启动日志会写明生效的范围(`HTTP binding is on: ...`)。
 
 非 Spring MVC 的入口(RPC、消息、定时任务、线程池)不会自动绑定,自己一行搞定,见[绑定的各种入口](#绑定的各种入口)。
 
 ## 用能力复用实现
 
-多个业务都要"包邮"时,把它写成**能力**,由业务挂载。能力也有自己的 `match`,决定它对这个请求是否生效;只有业务码往往不够判断,这时换成自己的参数类型:
+多个业务都要"包邮"时,把它写成**能力**,由业务挂载。能力也有自己的 `match`,写明它**在什么条件下生效**;只有业务码往往不够判断,这时换成自己的参数类型:
 
 ```java
-public record OrderMatchParam(String bizCode, Set<String> abilityCodes) {}
+public record OrderMatchParam(String bizCode, String memberLevel) {}
 
 @Ability(code = "ability.free-shipping")
 public class FreeShippingAbility implements Matcher<OrderMatchParam>, FreightCalcExtension {
-    public boolean match(OrderMatchParam param) {          // 这个请求是否启用该能力
-        return param.abilityCodes().contains("free-shipping");
-    }
+    public boolean match(OrderMatchParam param) { return "SVIP".equals(param.memberLevel()); }   // SVIP 会员包邮
     public BigDecimal calcFreight(OrderContext ctx) { return BigDecimal.ZERO; }
 }
 
@@ -151,12 +154,12 @@ public class RetailBusiness implements Matcher<OrderMatchParam>, FreightCalcExte
 ```java
 @Bean
 MatcherParamResolver<OrderMatchParam> resolver() {
-    return request -> {
-        String[] abilities = request.getParameterValues("ability");
-        return new OrderMatchParam(request.getHeader("X-Biz-Code"), abilities == null ? Set.of() : Set.copyOf(List.of(abilities)));
-    };
+    return request -> new OrderMatchParam(request.getHeader("X-Biz-Code"),
+            (String) request.getAttribute("memberLevel"));          // 登录过滤器查出来放进去的
 }
 ```
+
+**参数里只放事实,要不要生效由能力自己判断。** 不要让请求直接传"启用哪些能力",否则调用方自己就能打开包邮。
 
 `abilities` 的**顺序就是优先级**,越靠前越优先;`Self.class` 代表业务自己。上例包邮能力排在 `Self` 之前,所以会覆盖零售自己的运费。
 
@@ -226,11 +229,44 @@ public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
 ```java
 @KafkaListener(topics = "orders")
 public void onOrder(OrderMessage msg) {
-    context.runWith(new OrderMatchParam(msg.getBizCode(), Set.of()), () -> orderService.handle(msg));
+    context.runWith(new OrderMatchParam(msg.getBizCode(), msg.getMemberLevel()), () -> orderService.handle(msg));
 }
 ```
 
 框架背后做了什么、各种入口(含 gRPC)的完整写法、怎么看日志和排查 `NO_BINDING`,见 [绑定指南](doc/binding.md)。
+
+### 根据订单识别业务
+
+业务码可以由调用方传来,也可以由 `match` 根据订单算出来。这时把订单本身作为匹配参数:下单时识别一次,把业务码存到订单上,后面的流程直接用。
+
+```java
+@Business(code = LiveBusiness.CODE)
+public class LiveBusiness implements Matcher<Order>, FreightCalcExtension {
+    static final String CODE = "biz.live";
+
+    public boolean match(Order order) {
+        if (order.getBizCode() != null) {
+            return CODE.equals(order.getBizCode());      // 订单上已有业务码(下单时存的,或调用方传的):只比码
+        }
+        return "live-room".equals(order.getChannel());   // 还没有:根据订单算
+    }
+    public BigDecimal calcFreight(OrderContext ctx) { return new BigDecimal("6.00"); }
+}
+```
+
+```java
+context.runWith(order, () -> {                           // 下单:识别出业务,存到订单上
+    order.setBizCode(context.current().trace().matchedBusinessCode());
+    orderService.place(order);
+});
+
+context.runWith(order, () -> orderService.refund(order)); // 支付、退款:写法相同,用的是订单上的业务码
+```
+
+- **每个业务都要先比码,再计算。** 漏了的话,带着别的业务码的订单也可能命中它,两个业务同时匹配就会报错;下单后渠道变了,退款时又会找不到它。业务多时,把这个判断收进 `Order` 的一个方法里。
+- **`match` 里只看订单上已有的字段,不要查库、调远程或调用扩展点,并且要判空。** 每次绑定都会把所有业务的 `match` 问一遍,其中一个抛异常,别的业务也会失败。
+- **能力每次绑定都会重新判断。** 会员等级这类条件要以下单时为准的话,也要存到订单上。
+- **入口都像上面这样拿到订单再 `runWith`,就不用声明 `MatcherParamResolver`**,也没有路径要配。还有接口靠请求头识别业务时,resolver 返回的也得是 `Order`(一个应用只有一种匹配参数),只填业务码就行;拿到订单才绑定的接口不要放进绑定范围。
 
 ### 编程式调用
 
@@ -299,13 +335,56 @@ context.isBound();                           // 当前线程有没有绑定;cont
 logging.level.io.github.xiaoshicae.extension.core.internal.Resolver: DEBUG
 ```
 
+### 写测试
+
+`@SpringBootTest` 里用 `runWith` 指定业务:
+
+```java
+@SpringBootTest
+class RetailFreightTest {
+    @Autowired ExtensionContext<String> context;
+    @ExtensionInject FreightCalcExtension freight;
+
+    @Test
+    void retailPaysEight() {
+        context.runWith("biz.retail", () -> assertEquals(new BigDecimal("8.00"), freight.calcFreight(new OrderContext())));
+    }
+}
+```
+
+`@WebMvcTest` 不加载框架,`@ExtensionInject` 字段会是 `null`。控制器改用构造器注入,测试里直接 mock 扩展点:
+
+```java
+@RestController
+public class OrderController {
+    private final FreightCalcExtension freight;
+
+    public OrderController(@ExtensionInject FreightCalcExtension freight) { this.freight = freight; }
+
+    @PostMapping("/checkout")
+    public BigDecimal checkout(@RequestBody OrderContext ctx) { return freight.calcFreight(ctx); }
+}
+
+@WebMvcTest(OrderController.class)
+class OrderControllerTest {
+    @Autowired MockMvc mvc;
+    @MockitoBean FreightCalcExtension freight;
+
+    @Test
+    void checkout() throws Exception {
+        when(freight.calcFreight(any())).thenReturn(new BigDecimal("8.00"));
+        mvc.perform(post("/checkout").contentType(APPLICATION_JSON).content("{}")).andExpect(content().string("8.00"));
+    }
+}
+```
+
 ## 配置
 
 | 配置项 | 默认 | 说明 |
 |---|---|---|
 | `easy-extension.allow-unknown-business` | `false` | 无业务匹配时是否放行(放行则走默认实现) |
 | `easy-extension.session-include-path-patterns` | 空(全部) | 只对这些路径(Ant 风格)绑定业务身份,如 `/api/**` |
-| `easy-extension.session-exclude-path-patterns` | 空 | 不绑定业务身份的路径(Ant 风格),如 `/actuator/**`,在包含之后排除;管理后台自身的路径始终排除 |
+| `easy-extension.session-exclude-path-patterns` | 空 | 不绑定业务身份的路径(Ant 风格),如 `/login`,在包含之后排除;管理后台自身的路径始终排除 |
 | `easy-extension.async-propagation` | `false` | 让 `@Async` / `applicationTaskExecutor` 的任务沿用提交者的业务绑定 |
 | `easy-extension.enable-session-auto-cleanup` | `true` | 请求结束兜底清理线程上残留的绑定 |
 | `easy-extension.matcher-param-type` | 自动推导 | 显式指定匹配参数类型 |
@@ -361,3 +440,7 @@ IntelliJ IDEA 插件 **Easy Extension**(JetBrains Marketplace,需要 4.x 对应�
 ## License
 
 [Apache 2.0](LICENSE)
+
+---
+
+<sub>README.md · 适用于 5.2.0 及以上 · 2027 年 1 月</sub>

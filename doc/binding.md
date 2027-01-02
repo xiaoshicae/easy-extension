@@ -68,15 +68,15 @@ public class RetailBusiness implements Matcher<String>, FreightCalcExtension {
 
 没带请求头时 resolver 返回 `null`,原样交给各业务的 `match`;上面的写法(`"biz.retail".equals(code)`)对 `null` 返回 false,于是没有业务匹配:严格模式下是 `NO_BUSINESS_MATCHED`,设了 `allow-unknown-business=true` 则走默认实现。业务码没有对应的业务时也是一样。能力(`@Ability`)同样实现 `Matcher<T>`,这时它只能看到业务码;能力需要更多信息时,用自己的参数类型,让 resolver 构造它。
 
-**不是每个接口都要走扩展点**:用路径圈定范围。范围外的接口不调用 resolver、不绑定,也不要求带身份;范围内的接口,没匹配到业务在严格模式下就是错误(哪怕这个接口根本没用扩展点),所以不用扩展点的接口(健康检查、普通查询)要排除:
+**不是每个接口都要走扩展点**:用路径圈定范围。范围外的接口不调用 resolver、不绑定,也不要求带身份;范围内的接口,没匹配到业务在严格模式下就是错误(哪怕这个接口根本没用扩展点),所以不用扩展点的接口(登录、普通查询)要排除:
 
 ```yaml
 easy-extension:
   session-include-path-patterns: [/api/**]               # 只绑定这些路径,缺省全部
-  session-exclude-path-patterns: [/api/ping, /actuator/**] # 这些路径不绑定(先包含,再排除)
+  session-exclude-path-patterns: [/api/ping, /api/login] # 这些路径不绑定(先包含,再排除)
 ```
 
-接口都在一个前缀下时用 `include`,零散的几个普通接口用 `exclude`。
+接口都在一个前缀下时用 `include`,零散的几个普通接口用 `exclude`。Actuator 的端点(`/actuator/**`)不用排除:它们有自己的映射,不经过应用注册的拦截器。
 
 **静态资源、404 和跳转不需要业务**:它们不经过应用的控制器,所以严格模式下没带业务身份也照常返回,包括静态文件、欢迎页、没有任何处理器的地址(404),以及只做 `forward:` / `redirect:` 的视图控制器(`forward` 的目标会再次经过拦截器,目标是接口时仍然需要业务)。请求匹配到业务时照常绑定。渲染模板的视图控制器可能用到扩展点,和接口一样需要业务。resolver 自己抛出的异常、匹配到多个业务,对这些请求也仍然是错误。应用自己的拦截器如果对这些请求也执行,不能依赖绑定:没有绑定时调用扩展点会报 `NO_BINDING`。严格模式不是访问控制:不能公开的文件要有自己的鉴权。
 
@@ -178,6 +178,8 @@ void retailPaysFreight() {
 }
 ```
 
+`@WebMvcTest` 不加载框架,写法见 [README](../README.md#写测试)。
+
 **RPC**:跨进程传的是**业务身份**(`param` 的字段),不是 `Resolution`(它是进程内快照,不可序列化)。调用方把业务码等字段放进 metadata / attachment / 请求头,被调用方在服务端入口用它构造 `param`。想让下游沿用同一个业务,转发 `context.current().trace().matchedBusinessCode()`,下游的业务用 `match` 认领这个 code。
 
 gRPC 的要点是:业务方法不一定跑在 `interceptCall` 的线程上,所以在监听器的回调里绑定(示意代码,未针对具体版本编译):
@@ -234,3 +236,7 @@ Spring 管理的线程池:设置 `easy-extension.async-propagation=true`,`@Async
 6. 想知道"为什么选了这个实现":`context.current().explain(MyExtension.class)`。
 
 `ResolutionException: no business matched: ...`(`NO_BUSINESS_MATCHED`)——绑定时没有业务匹配。异常信息会区分匹配参数是 `null`(多半是请求没带身份)还是所有 `match` 都返回了 false;已注册的业务 code 在 `Resolver` 的 DEBUG 日志里。严格模式的预期行为;放行未知业务设 `easy-extension.allow-unknown-business=true`,此时只走默认实现。
+
+---
+
+<sub>doc/binding.md · 适用于 5.2.0 及以上 · 2027 年 1 月</sub>

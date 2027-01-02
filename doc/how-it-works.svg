@@ -16,7 +16,7 @@
   <circle cx="72" cy="79" r="14" fill="#6366f1"/>
   <text x="72" y="84" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">1</text>
   <text x="100" y="74" font-size="13" font-weight="600" fill="#334155">请求进来</text>
-  <text x="100" y="92" font-size="11" fill="#64748b">携带参数: bizCode=retail, abilityCodes=[free-shipping, vip]</text>
+  <text x="100" y="92" font-size="11" fill="#64748b">携带参数: bizCode=retail, memberLevel=SVIP</text>
 
   <line x1="400" y1="106" x2="400" y2="126" stroke="#cbd5e1" stroke-width="1.2" marker-end="url(#a)"/>
 
