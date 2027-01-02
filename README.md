@@ -59,7 +59,7 @@ public class OrderService {
 <dependency>
     <groupId>io.github.xiaoshicae</groupId>
     <artifactId>easy-extension-spring-boot-starter</artifactId>
-    <version>5.3.0</version>
+    <version>5.3.1</version>
 </dependency>
 ```
 
@@ -418,7 +418,7 @@ class OrderControllerTest {
 <dependency>
     <groupId>io.github.xiaoshicae</groupId>
     <artifactId>easy-extension-admin-spring-boot-starter</artifactId>
-    <version>5.3.0</version>
+    <version>5.3.1</version>
 </dependency>
 ```
 

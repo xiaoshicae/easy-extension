@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.3.1 (2027-01-02)
+
+### Security
+- Spring Boot 4.0.11 instead of 4.0.5, with Spring 7.0.12, Tomcat 11.0.30, Jackson 3.1.9 and SLF4J 2.0.20. An application that uses neither `spring-boot-starter-parent` nor the `spring-boot-dependencies` BOM gets the versions of this library, and those of 4.0.5 have known vulnerabilities, some of them critical. Any other application chooses its versions itself.
+
+### Fixed
+- Starter: an `@ExtensionInject` parameter of type `Optional<List<X>>` or `ObjectProvider<List<X>>` had the beans of all businesses, whatever the business of the request was, and nothing told the difference. It is an error now, as for any other type that is not supported. So is an `Optional` or `ObjectProvider` of a `Set<X>`, a `Map<String, X>`, an `X[]` or a type that is no extension point. Inject a `List<X>` instead, which is never empty. An `Optional` fails when the bean is created, usually at startup. An `ObjectProvider` only fails once it is used, because Spring does not look for anything before: search for them before upgrading. `Optional<X>` and `ObjectProvider<X>` stay supported, and all of them are still empty if the application does not have the extension point.
+
 ## 5.3.0 (2027-01-02)
 
 **Before upgrading:**
@@ -230,4 +238,4 @@
 
 ---
 
-<sub>CHANGELOG.md · versions up to 5.3.0 · January 2027</sub>
+<sub>CHANGELOG.md · versions up to 5.3.1 · January 2027</sub>

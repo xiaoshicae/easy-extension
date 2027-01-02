@@ -45,7 +45,7 @@
 - 这项检查**宁可漏,不可误报**:误报会让正常的应用起不来。向容器要 Bean 的写法(按类、`@Qualifier`、`Map<String, X>`、`ObjectProvider<X>`、应用自己的 `List<X>` Bean)和没法加注解的写法(泛型父类的 `T`、Lombok 生成的构造器)都要放行;与扩展点无关的注入点,连泛型参数都不要读。
 - 报错**不能被吞掉**:类里有别的构造器时 Spring 会换一个,Hibernate 会自己创建没有注入的实体监听器。所以 `Refusals` 记下拒绝过的注入点,所有单例就绪后再让启动失败;启动之后才创建的 Bean 来不及,至少留下一条 `ERROR` 日志。
 - 代理 Bean 的 `setPrimary(true)` 要保留,不能靠去掉它来禁止普通注入:去掉后 Spring 改按字段名挑选,字段恰好和某个业务的 Bean 同名时,所有请求都得到那个业务的实现,而且不报错。
-- starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。写在其他类型上,字段和参数都启动报错(`ExtensionInjectAnnotationBeanPostProcessor`、`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`)。`Optional<X>`、`ObjectProvider<X>` 参数除外,里面就是 `X` 的代理。
+- starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。写在其他类型上,字段和参数都启动报错(`ExtensionInjectAnnotationBeanPostProcessor`、`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`)。`Optional<X>`、`ObjectProvider<X>` 参数除外,里面就是 `X` 的代理;里面写别的(如 `List<X>`)同样报错(5.3.1 起),其中 `ObjectProvider` 要到取用时才报,因为 Spring 在那之前不查找。有两处不报错:没扫描到的扩展点照常为空,库靠它们支持可有可无的扩展点;`ObjectProvider<X>` 的 `stream()` 和遍历仍是所有 Bean,这是 Spring 的含义,也是按顺序取所有 Bean 的写法。
 
 ### 3. 实现冲突是预期之中的,用顺序解决
 

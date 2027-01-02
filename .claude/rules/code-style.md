@@ -1,6 +1,6 @@
 # Java 代码风格规范
 
-> 基于项目实际代码风格抽取。Java 21 + Spring Boot 4.0.5 + Spring 7.0.6。
+> 基于项目实际代码风格抽取。Java 21 + Spring Boot 4.0.11 + Spring 7.0.12。
 
 ## 命名约定
 

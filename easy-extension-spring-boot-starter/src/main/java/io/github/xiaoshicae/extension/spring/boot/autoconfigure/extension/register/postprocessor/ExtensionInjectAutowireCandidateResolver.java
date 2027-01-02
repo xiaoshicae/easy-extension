@@ -69,6 +69,24 @@ class ExtensionInjectAutowireCandidateResolver extends ContextAnnotationAutowire
     }
 
     /**
+     * The first thing Spring asks when it looks for a bean. For what is in an {@code Optional} or an {@code ObjectProvider} it does
+     * not ask {@link #getLazyResolutionProxyIfNecessary} before: it would find the proxy of an {@code X}, because that is primary,
+     * but for a {@code List<X>} it would collect the beans of all businesses. So what is an error elsewhere is one here as well, for
+     * an {@code ObjectProvider} only when it is used, because Spring does not look for anything before.
+     * <p>An extension point that is not scanned is no error, as an application may do without what is optional.</p>
+     */
+    @Override
+    public Object getSuggestedValue(DependencyDescriptor descriptor) {
+        if (descriptor.getAnnotation(ExtensionInject.class) != null) {
+            ExtensionInjectTarget target = ExtensionInjectTarget.of(descriptor.getResolvableType());
+            if (target == null || !target.isExtensionPoint() || target.all() && target.isScanned(getBeanFactory())) {
+                throw refusals.add(descriptor, ExtensionInjectTarget.unsupportedMessage(declaredType(descriptor)));
+            }
+        }
+        return super.getSuggestedValue(descriptor);
+    }
+
+    /**
      * There is one way to inject an extension point, whether it is one or a list. Without the annotation one would usually be the
      * proxy as well, because that is primary, but a list would have the beans of all businesses, and nothing would tell the
      * difference. A {@code Map<String, X>} or an {@code ObjectProvider<X>} is something else: it asks the container for its beans.

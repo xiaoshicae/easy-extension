@@ -109,6 +109,10 @@ ls -la ~/.m2/settings.xml
 
 `settings.xml` 不应进入 git(已在 `.gitignore`)。**绝不能**把 Sonatype 密码 commit。
 
+### 9. Spring Boot 补丁版本
+
+`pom.xml` 里的 Spring Boot 应是该小版本的最新补丁版,Spring、Jackson、slf4j 的版本取自它的 BOM(`spring-boot-dependencies`)。没用 `spring-boot-starter-parent` 或这个 BOM 的应用,拿到的就是这里写的版本,连同其中的漏洞(5.3.0 及以前停在 4.0.5)。
+
 ## 发布流程
 
 发布到 Maven Central 走 **Sonatype Central Portal**(根 pom 里的 `central-publishing-maven-plugin`,GPG 签名由 `-Prelease` 激活)。
