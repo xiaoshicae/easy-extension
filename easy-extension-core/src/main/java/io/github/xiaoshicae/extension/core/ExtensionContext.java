@@ -185,6 +185,8 @@ public interface ExtensionContext<T> {
      * Exceptions of the implementation are rethrown as they are; only a checked exception that the method does not declare
      * arrives as the cause of an {@link java.lang.reflect.UndeclaredThrowableException}, as with every JDK proxy. A stack
      * overflow in calls of proxies that lead to each other gets a message that explains it, with the original error as its cause.
+     * <p>As with every JDK proxy of a public interface, a method that returns a type that is not public, or throws such a checked
+     * exception, ends in an {@link IllegalAccessError}.</p>
      */
     default <E> E proxy(Class<E> point) {
         return ExtensionProxies.proxy(this, point);

@@ -30,6 +30,11 @@ import java.lang.annotation.Target;
  * {@code ObjectProvider<X>} parameters are an exception: they contain the proxy of {@code X}. Do not wrap a {@code List<X>}
  * that way, it would contain all beans of the type.
  * </p>
+ * <p>
+ * For {@code X} itself, the types that its methods return and the checked exceptions that they declare have to be public,
+ * otherwise the startup fails: a proxy cannot pass on any other. Nothing else is checked. A {@code List<X>} has the implementations
+ * themselves; with an {@code Optional<X>} or {@code ObjectProvider<X>}, only the call of such a method fails.
+ * </p>
  */
 @Target({ElementType.FIELD, ElementType.PARAMETER})
 @Retention(RetentionPolicy.RUNTIME)

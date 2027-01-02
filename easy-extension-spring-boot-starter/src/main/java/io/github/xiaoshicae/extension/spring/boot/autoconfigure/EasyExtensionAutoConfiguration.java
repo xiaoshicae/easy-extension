@@ -32,6 +32,8 @@ public class EasyExtensionAutoConfiguration {
      * Declared with the raw type on purpose: Spring then matches injection points of any {@code ExtensionContext<X>}.
      * Not lazy, whatever {@code spring.main.lazy-initialization} says: the context is built in a callback that only
      * runs for singletons instantiated at startup.
+     * <p>Stays before the two beans that follow, because these callbacks run in the order of declaration: building the context
+     * creates the lazy implementations, and the other two fail the startup if something was refused until then.</p>
      */
     @Bean
     @Lazy(false)

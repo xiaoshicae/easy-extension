@@ -2,8 +2,6 @@ package io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.regis
 
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.beannamegenerator.ExtensionPointBeanNameGenerator;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.config.BeanDefinitionHolder;
 import org.springframework.beans.factory.config.DependencyDescriptor;
@@ -16,6 +14,7 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
@@ -35,9 +34,8 @@ import java.util.stream.Stream;
  * </p>
  */
 class ExtensionInjectAutowireCandidateResolver extends ContextAnnotationAutowireCandidateResolver {
-    private static final Logger logger = LoggerFactory.getLogger(ExtensionInjectAutowireCandidateResolver.class);
     private final AutowireCandidateResolver replaced;
-    private volatile BeanCreationException refused;
+    private final Refusals refusals = new Refusals();
 
     /**
      * @param replaced the resolver that this one takes the place of; it still decides what is injected lazily
@@ -61,7 +59,11 @@ class ExtensionInjectAutowireCandidateResolver extends ContextAnnotationAutowire
         Object proxy = target == null ? null : target.findProxy(getBeanFactory());
         if (proxy == null) {
             throw target != null && target.isExtensionPoint() ? new BeanCreationException(target.notScannedMessage())
-                    : refusal(descriptor, ExtensionInjectTarget.unsupportedMessage(descriptor.getResolvableType()));
+                    : refusals.add(descriptor, ExtensionInjectTarget.unsupportedMessage(descriptor.getResolvableType()));
+        }
+        List<String> hidden = target.hiddenTypes();
+        if (!hidden.isEmpty()) {
+            throw refusals.add(descriptor, target.hiddenTypesMessage(hidden));
         }
         return proxy;
     }
@@ -75,27 +77,12 @@ class ExtensionInjectAutowireCandidateResolver extends ContextAnnotationAutowire
         ExtensionInjectTarget target = ExtensionInjectTarget.ofPlain(descriptor);
         if (target.isExtensionPoint() && target.isScanned(getBeanFactory()) && !namesTheBean(descriptor, target.all())
                 && !fillsAnnotatedField(descriptor.getMethodParameter(), target)) {
-            throw refusal(descriptor, target.notAnnotatedMessage());
+            throw refusals.add(descriptor, target.notAnnotatedMessage());
         }
-    }
-
-    /**
-     * Not everybody who creates a bean passes the error on. Spring takes another constructor if the class has one, and Hibernate
-     * creates an entity listener by itself, without what it injects. The application must not start like that, see
-     * {@link #failIfRefused}, and after the startup the log is the only place that tells.
-     */
-    private BeanCreationException refusal(DependencyDescriptor descriptor, String reason) {
-        BeanCreationException refusal = new BeanCreationException(descriptor + " of ["
-                + descriptor.getMember().getDeclaringClass().getName() + "]: " + reason);
-        logger.error("[Easy Extension] {}", refusal.getMessage());
-        refused = refusal;
-        return refusal;
     }
 
     void failIfRefused() {
-        if (refused != null) {
-            throw refused;
-        }
+        refusals.failIfAny();
     }
 
     /** Whether the application says which bean it wants: with a qualifier, with an expression, or with the name of a list that is a bean. */

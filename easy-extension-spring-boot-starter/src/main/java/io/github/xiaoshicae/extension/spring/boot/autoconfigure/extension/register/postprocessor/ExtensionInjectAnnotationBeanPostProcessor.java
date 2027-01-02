@@ -6,6 +6,8 @@ import org.springframework.beans.PropertyValues;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.config.DependencyDescriptor;
 import org.springframework.beans.factory.config.InstantiationAwareBeanPostProcessor;
 import org.springframework.core.Ordered;
 import org.springframework.core.PriorityOrdered;
@@ -25,8 +27,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * (including private and inherited ones). Constructor and method parameters are handled by
  * {@link ExtensionInjectAutowireCandidateResolver}.
  */
-public class ExtensionInjectAnnotationBeanPostProcessor implements InstantiationAwareBeanPostProcessor, PriorityOrdered, BeanFactoryAware {
+public class ExtensionInjectAnnotationBeanPostProcessor implements InstantiationAwareBeanPostProcessor, PriorityOrdered, BeanFactoryAware,
+        SmartInitializingSingleton {
     private final Map<Class<?>, List<Field>> injectableFieldsCache = new ConcurrentHashMap<>(256);
+    private final Refusals refusals = new Refusals();
 
     private BeanFactory beanFactory;
 
@@ -114,6 +118,15 @@ public class ExtensionInjectAnnotationBeanPostProcessor implements Instantiation
                     field.getName(), field.getDeclaringClass().getName(),
                     target.isExtensionPoint() ? target.notScannedMessage() : ExtensionInjectTarget.unsupportedMessage(type)));
         }
+        List<String> hidden = target.hiddenTypes();
+        if (!hidden.isEmpty()) {
+            throw refusals.add(new DependencyDescriptor(field, true), target.hiddenTypesMessage(hidden));
+        }
         return proxy;
+    }
+
+    @Override
+    public void afterSingletonsInstantiated() {
+        refusals.failIfAny();
     }
 }

@@ -43,7 +43,7 @@
 - `@ExtensionInject` 从 1.0 起就是这个语义。不要用普通注入代替它,也不要让普通的 `List<X>` 悄悄变成当前请求生效的实现。
 - **注入扩展点一律用 `@ExtensionInject`,单个和 `List` 都一样,否则启动失败(5.3.0 起)。** 不加注解时,单个 `X` 拿到的也会是代理(`@Primary`),`List<X>` 却是所有 Bean,混用会误导。检查在 `ExtensionInjectAutowireCandidateResolver`,`MissingExtensionInjectTest` 列出了哪些写法报错、哪些不受影响。
 - 这项检查**宁可漏,不可误报**:误报会让正常的应用起不来。向容器要 Bean 的写法(按类、`@Qualifier`、`Map<String, X>`、`ObjectProvider<X>`、应用自己的 `List<X>` Bean)和没法加注解的写法(泛型父类的 `T`、Lombok 生成的构造器)都要放行;与扩展点无关的注入点,连泛型参数都不要读。
-- 报错**不能被吞掉**:类里有别的构造器时 Spring 会换一个,Hibernate 会自己创建没有注入的实体监听器。所以 `ExtensionInjectAutowireCandidateResolver` 记下拒绝过的注入点,所有单例就绪后再让启动失败;启动之后才创建的 Bean 来不及,至少留下一条 `ERROR` 日志。
+- 报错**不能被吞掉**:类里有别的构造器时 Spring 会换一个,Hibernate 会自己创建没有注入的实体监听器。所以 `Refusals` 记下拒绝过的注入点,所有单例就绪后再让启动失败;启动之后才创建的 Bean 来不及,至少留下一条 `ERROR` 日志。
 - 代理 Bean 的 `setPrimary(true)` 要保留,不能靠去掉它来禁止普通注入:去掉后 Spring 改按字段名挑选,字段恰好和某个业务的 Bean 同名时,所有请求都得到那个业务的实现,而且不报错。
 - starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。写在其他类型上,字段和参数都启动报错(`ExtensionInjectAnnotationBeanPostProcessor`、`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`)。`Optional<X>`、`ObjectProvider<X>` 参数除外,里面就是 `X` 的代理。
 
@@ -58,7 +58,7 @@
 ### 4. 尽早报错,不替用户猜
 
 - **启动时**:缺默认实现、code 重复、挂了未注册的能力、`requires`/`excludes` 矛盾、类型层次里有未注册的扩展点,一律 `RegistrationException`。
-- **注入时**:扩展点没加 `@ExtensionInject` 报错;没扫描到的扩展点报错,不随便给一个实现;`MatcherParamResolver` 只能有一个。
+- **注入时**:扩展点没加 `@ExtensionInject` 报错;没扫描到的扩展点报错,不随便给一个实现;单个 `X` 的方法返回或抛出非 public 类型报错;`MatcherParamResolver` 只能有一个。
 - **请求时**:多个业务匹配在任何模式下都报错;一个都没有,在严格模式(默认)下报错,静态资源、404 和只做跳转的请求除外;没有绑定报 `NO_BINDING`。
 - 报错信息要写清怎么改。
 
@@ -106,6 +106,7 @@
 | `MatcherParamResolver` 的返回类型和业务的 `Matcher<T>` 对不上,只告警,不让启动失败 | 应用可能还有别的入口能正常工作;原型做成启动失败时,有两类正常应用起不来(`MatcherParamResolverTypeTest`) |
 | 扩展点调用自己造成的无限递归不设层数上限,真溢出时才在异常里说明原因和改法 | 固定上限会误伤正常的深递归,栈小时又等不到上限就先溢出(`ProxyTest`、`BuildOnDefaultTest`) |
 | `@ExtensionInject` 写在不支持类型的参数上(如 `Set<X>`),5.3.0 起启动失败,和写在字段上一样 | 5.2.0 只告警,原定 6.0 才失败;维护者 2027-01-02 决定提前,不发 6.0;`ExtensionInjectParameterTest` |
+| 扩展点的方法返回或抛出非 public 类型时,只拒绝用 `@ExtensionInject` 注入单个 `X`;`List<X>`、`Map<String, X>`、`Optional<X>`、`ObjectProvider<X>`、`context.proxy` 都不检查 | 代理类在另一个包里,这样的调用会以 `IllegalAccessError` 结束。检查不能放在创建代理时:有的组件启动时对每个 Bean 调一遍 `getBean`,只用 `List<X>` 的应用也会因此建出代理而起不来。5.2.0 要到调用时才出错,5.3.0 起启动失败,维护者 2027-01-02 决定;`HiddenTypesTest` |
 | 管理后台只有 `easy-extension.admin.enable=true` 才启用,不做"配了认证就自动启用" | 原则 6、7;维护者 2026-12-30 决定;`AdminWebTest` |
 
 ## 提设计建议之前

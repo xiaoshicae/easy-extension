@@ -6,12 +6,16 @@ import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.config.DependencyDescriptor;
 import org.springframework.core.ResolvableType;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * What an {@code @ExtensionInject} field or parameter asks for, by its type: the first matched implementation of
@@ -78,6 +82,33 @@ record ExtensionInjectTarget(Class<?> point, boolean all) {
     /** Whether the type is an extension point at all, scanned or not: {@code false} for a {@code Set<X>}, whose point is {@code Set}. */
     boolean isExtensionPoint() {
         return point.isAnnotationPresent(ExtensionPoint.class);
+    }
+
+    /**
+     * What the proxy of an {@code X} cannot pass on, because its class is in a package of its own: results and checked exceptions
+     * that are not public. Such a call ends in an {@link IllegalAccessError}. In a {@code List<X>} are the implementations.
+     */
+    List<String> hiddenTypes() {
+        if (all) {
+            return List.of();
+        }
+        // the compiler adds bridge methods for callers that only know a supertype; whoever calls X itself does not need them
+        return Arrays.stream(point.getMethods()).filter(method -> !Modifier.isStatic(method.getModifiers()) && !method.isBridge())
+                .flatMap(method -> Stream.concat(Stream.of(method.getReturnType()), checkedExceptionsOf(method)))
+                .filter(type -> !Modifier.isPublic(type.getModifiers()) && !Modifier.isProtected(type.getModifiers()))
+                .map(Class::getTypeName).distinct().sorted().toList();
+    }
+
+    /** The ones a proxy has to tell apart: unchecked exceptions pass anyway, and so does a subclass of another declared exception. */
+    private static Stream<Class<?>> checkedExceptionsOf(Method method) {
+        List<Class<?>> declared = List.of(method.getExceptionTypes());
+        return declared.stream().filter(type -> Stream.concat(Stream.of(RuntimeException.class, Error.class), declared.stream())
+                .noneMatch(other -> other != type && other.isAssignableFrom(type)));
+    }
+
+    String hiddenTypesMessage(List<String> hidden) {
+        return String.format("@ExtensionInject cannot inject [%s]: its methods return or throw types that are not public: %s. "
+                + "Such a call would end in an IllegalAccessError. Make these types public.", point.getName(), hidden);
     }
 
     /** For an extension point that is injected without the annotation. */
