@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.3.1 (unreleased)
+
+### Security
+- Spring Boot 4.0.11 instead of 4.0.5, with Spring 7.0.12, Tomcat 11.0.30, Jackson 3.1.9 and SLF4J 2.0.20. An application that uses neither `spring-boot-starter-parent` nor the `spring-boot-dependencies` BOM gets the versions of this library, and those of 4.0.5 have known vulnerabilities, some of them critical. Any other application chooses its versions itself.
+
 ## 5.3.0 (2027-01-02)
 
 **Before upgrading:**

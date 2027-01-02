@@ -6,7 +6,7 @@
 
 - **类型**: Maven 多模块 SDK + 嵌入式管理后台
 - **JDK**: 21
-- **Spring**: Spring Boot 4.0.5 / Spring 7.0.6
+- **Spring**: Spring Boot 4.0.11 / Spring 7.0.12
 - **发布**: Maven Central — `io.github.xiaoshicae:easy-extension-*`
 - **当前版本**: 见根 `pom.xml` 的 `<version>` 与 `<easy-extension.version>`,只由 `/release-prep` 修改
 
