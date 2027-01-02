@@ -63,7 +63,7 @@ public class OrderService {
 </dependency>
 ```
 
-> 需要 JDK 21、Spring Boot 4.x。扩展点、能力、业务会从 Spring Boot 应用所在的包自动扫描;在其他包时用 `@ExtensionScan(basePackages = "...")` 补充。
+> 需要 JDK 21、Spring Boot 4.x。扩展点、能力、业务会从 Spring Boot 应用所在的包自动扫描;在其他包时用 `@ExtensionScan(basePackages = "...")` 补充。`@ExtensionScan` 要写在单独的 `@Configuration` 类上:写在启动类上的话,`@WebMvcTest`、`@JsonTest` 这类切片测试会启动失败。
 
 ### 2. 定义扩展点和它的默认实现
 
@@ -315,13 +315,21 @@ ExtensionContext<OrderMatchParam> context = ExtensionContext.<OrderMatchParam>bu
 
 ### 给扩展点加切面
 
-注入的扩展点是代理,调用再转给选中的实现,两者都是 Spring Bean。切点写在**扩展点接口**上时,一次调用会触发**两次**:代理一次,实现一次。计数、耗时、日志这类切面会重复,切点应再限定到实现类:
+注入的扩展点是代理,调用再转给选中的实现,两者都是 Spring Bean。切点写在**扩展点接口**上时,一次调用会触发**两次**:代理一次,实现一次。计数、耗时、日志这类切面会重复,所以要跳过代理:
 
 ```java
-@Around("execution(* com.example.Pay.*(..)) && @within(io.github.xiaoshicae.extension.core.annotation.Business)")
+@Around("execution(* com.example.Pay.*(..))")
+public Object record(ProceedingJoinPoint call) throws Throwable {
+    if (Proxy.isProxyClass(call.getTarget().getClass())) {   // java.lang.reflect.Proxy
+        return call.proceed();                               // 注入的代理,它会再调用选中的实现
+    }
+    ...
+}
 ```
 
-能力和默认实现同理,换成 `@Ability`、`@DefaultImplementation`。不要只写 `@within(...)`,否则 `match` 方法也会触发切面。
+只关心某一类实现时,也可以在切点里加上 `&& @within(io.github.xiaoshicae.extension.core.annotation.Business)`,能力和默认实现换成 `@Ability`、`@DefaultImplementation`。用 lambda 写的默认实现没有注解,这样匹配不到。不要只写 `@within(...)`,否则 `match` 方法也会触发切面。
+
+**缓存注解(`@Cacheable`)加在实现类的方法上,不要加在扩展点接口上。** 加在接口上时,缓存的是代理的结果,键里没有业务,业务 B 会拿到业务 A 的结果。每个实现用各自的缓存名。
 
 ### 排查"为什么选了这个实现"
 
@@ -383,6 +391,8 @@ class OrderControllerTest {
     }
 }
 ```
+
+测试专用的业务放在应用的包之外,用 `@Import` 引入。放在应用的包里会被扫描到,混进其他测试,写成测试类的内部类也一样。
 
 ## 配置
 
