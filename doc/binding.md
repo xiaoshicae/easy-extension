@@ -247,4 +247,4 @@ Spring 管理的线程池:设置 `easy-extension.async-propagation=true`,`@Async
 
 ---
 
-<sub>doc/binding.md · 适用于 5.2.0 及以上 · 2027 年 1 月</sub>
+<sub>doc/binding.md · 适用于 5.3.0 及以上 · 2027 年 1 月</sub>

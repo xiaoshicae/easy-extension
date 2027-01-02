@@ -59,7 +59,7 @@ public class OrderService {
 <dependency>
     <groupId>io.github.xiaoshicae</groupId>
     <artifactId>easy-extension-spring-boot-starter</artifactId>
-    <version>5.2.0</version>
+    <version>5.3.0</version>
 </dependency>
 ```
 
@@ -408,7 +408,7 @@ class OrderControllerTest {
 <dependency>
     <groupId>io.github.xiaoshicae</groupId>
     <artifactId>easy-extension-admin-spring-boot-starter</artifactId>
-    <version>5.2.0</version>
+    <version>5.3.0</version>
 </dependency>
 ```
 
@@ -451,4 +451,4 @@ IntelliJ IDEA 插件 **Easy Extension**(JetBrains Marketplace,需要 4.x 对应�
 
 ---
 
-<sub>README.md · 适用于 5.2.0 及以上 · 2027 年 1 月</sub>
+<sub>README.md · 适用于 5.3.0 及以上 · 2027 年 1 月</sub>
