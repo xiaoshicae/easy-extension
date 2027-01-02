@@ -11,6 +11,7 @@ import io.github.xiaoshicae.extension.admin.spring.boot.autoconfigure.util.Sourc
 import io.github.xiaoshicae.extension.core.ExtensionContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -19,18 +20,19 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Condition;
-import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.core.type.AnnotatedTypeMetadata;
-import org.springframework.util.StringUtils;
+import org.springframework.http.CacheControl;
+import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
 import org.springframework.web.servlet.handler.MappedInterceptor;
 import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping;
+import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 
 import java.util.List;
 import java.util.Map;
@@ -46,20 +48,21 @@ import java.util.Map;
  * </ul>
  * The API additionally needs an {@link ExtensionContext} bean.
  */
-@AutoConfiguration(afterName = "io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration")
+@AutoConfiguration(after = WebMvcAutoConfiguration.class,
+        afterName = "io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(name = "easy-extension.admin.enable", havingValue = "true")
 @EnableConfigurationProperties(EasyExtensionAdminConfigurationProperties.class)
 public class EasyExtensionAdminAutoConfiguration {
     private static final Logger logger = LoggerFactory.getLogger(EasyExtensionAdminAutoConfiguration.class);
 
-    @Bean
+    @Bean("easyExtensionAdminSourceCodeReader")
     @ConditionalOnMissingBean
     public SourceCodeReader sourceCodeReader(ResourceLoader resourceLoader) {
         return new SourceCodeReader(resourceLoader);
     }
 
-    @Bean
+    @Bean("easyExtensionAdminMetadataJsonReader")
     @ConditionalOnMissingBean
     public MetadataJsonReader metadataJsonReader(ResourceLoader resourceLoader) {
         MetadataJsonReader reader = new MetadataJsonReader();
@@ -67,7 +70,7 @@ public class EasyExtensionAdminAutoConfiguration {
         return reader;
     }
 
-    @Bean
+    @Bean("easyExtensionAdminExtensionInfoService")
     @ConditionalOnMissingBean
     @ConditionalOnBean(ExtensionContext.class)
     public ExtensionInfoService extensionInfoService(ExtensionContext<?> context, SourceCodeReader sourceCodeReader,
@@ -100,6 +103,28 @@ public class EasyExtensionAdminAutoConfiguration {
         return mapping;
     }
 
+    /**
+     * The files of the page where {@link EasyExtensionWebMvcConfigurer} has no effect, because the application extends
+     * {@code WebMvcConfigurationSupport}. Not elsewhere: interceptors of the application, which may ask for a login, do not
+     * apply to this mapping.
+     */
+    @Bean
+    @ConditionalOnMissingBean(DelegatingWebMvcConfiguration.class)
+    SimpleUrlHandlerMapping easyExtensionAdminPageMapping(EasyExtensionAdminConfigurationProperties properties,
+                                                          ResourceLoader resourceLoader) throws Exception {
+        ResourceHttpRequestHandler files = new ResourceHttpRequestHandler();
+        files.setLocations(List.of(resourceLoader.getResource(EasyExtensionWebMvcConfigurer.UI_LOCATION)));
+        files.setCacheControl(CacheControl.noCache());
+        files.afterPropertiesSet();
+        return new SimpleUrlHandlerMapping(Map.of(properties.getPath() + EasyExtensionWebMvcConfigurer.UI_PATTERN, files),
+                Ordered.HIGHEST_PRECEDENCE + 100);
+    }
+
+    @Bean
+    static AdminApiPostProcessor easyExtensionAdminApiPostProcessor(ObjectProvider<EasyExtensionAdminConfigurationProperties> properties) {
+        return new AdminApiPostProcessor(properties);
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public EasyExtensionWebMvcConfigurer easyExtensionWebMvcConfigurer(EasyExtensionAdminConfigurationProperties properties) {
@@ -117,21 +142,21 @@ public class EasyExtensionAdminAutoConfiguration {
      * them the application fails to start instead of running with an admin API that is less protected than intended.
      */
     @Bean
-    @Conditional(BasicAuthConfiguredCondition.class)
+    @Conditional(BuiltInAuthentication.Configured.class)
     public BasicAuthAdminAuthenticationProvider basicAuthAdminAuthenticationProvider(
             EasyExtensionAdminConfigurationProperties properties) {
-        var basic = properties.getAuth().getBasic();
-        return new BasicAuthAdminAuthenticationProvider(
-                basic.getUsername(), basic.getPassword(), basic.getRealm());
+        return BuiltInAuthentication.provider(properties);
     }
 
     /**
      * A {@link MappedInterceptor} bean is picked up by every handler mapping, also when the application takes over the
      * Spring MVC configuration, and runs before the interceptors registered through a {@code WebMvcConfigurer}.
      */
-    @Bean
-    public MappedInterceptor easyExtensionAdminAuthenticationInterceptor(List<AdminAuthenticationProvider> providers) {
-        return new MappedInterceptor(new String[]{"/**"}, new AdminAuthenticationInterceptor(providers));
+    @Bean("easyExtensionAdminAuthenticationInterceptor")
+    MappedInterceptor authenticationInterceptor(List<AdminAuthenticationProvider> providers,
+                                                EasyExtensionAdminConfigurationProperties properties, Environment environment) {
+        return new MappedInterceptor(new String[]{"/**"},
+                new AdminAuthenticationInterceptor(BuiltInAuthentication.complete(providers, properties, environment)));
     }
 
     /**
@@ -142,9 +167,10 @@ public class EasyExtensionAdminAutoConfiguration {
     @Lazy(false)
     @ConditionalOnBean(EasyExtensionAdminAPI.class)
     SmartInitializingSingleton easyExtensionAdminOpenAccessWarning(List<AdminAuthenticationProvider> providers,
-                                                                   EasyExtensionAdminHome adminHome) {
+                                                                   EasyExtensionAdminConfigurationProperties properties,
+                                                                   EasyExtensionAdminHome adminHome, Environment environment) {
         return () -> {
-            if (providers.isEmpty()) {
+            if (BuiltInAuthentication.complete(providers, properties, environment).isEmpty()) {
                 logger.warn("[Easy Extension] the admin at [{}] has no authentication of its own and shows source code. Set "
                         + "easy-extension.admin.auth.basic.username and password, declare an AdminAuthenticationProvider bean, or turn "
                         + "it off with easy-extension.admin.enable=false; ignore this if the path is protected elsewhere, "
@@ -154,7 +180,16 @@ public class EasyExtensionAdminAutoConfiguration {
     }
 
     /**
-     * @deprecated not a bean any more, see {@link #easyExtensionAdminAuthenticationInterceptor(List)}.
+     * @deprecated not a bean method any more: the bean of this name is created by a method of this class that also knows the
+     * configured credentials.
+     */
+    @Deprecated(since = "5.3.0", forRemoval = true)
+    public MappedInterceptor easyExtensionAdminAuthenticationInterceptor(List<AdminAuthenticationProvider> providers) {
+        return new MappedInterceptor(new String[]{"/**"}, new AdminAuthenticationInterceptor(providers));
+    }
+
+    /**
+     * @deprecated not a bean any more, the admin API is protected by an interceptor.
      */
     @Deprecated(since = "5.1.0", forRemoval = true)
     public FilterRegistrationBean<AdminAuthenticationFilter> adminAuthenticationFilterRegistration(
@@ -165,15 +200,5 @@ public class EasyExtensionAdminAutoConfiguration {
         registration.setName("easyExtensionAdminAuthenticationFilter");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
         return registration;
-    }
-
-    static class BasicAuthConfiguredCondition implements Condition {
-        private static final String PREFIX = "easy-extension.admin.auth.basic.";
-
-        @Override
-        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return StringUtils.hasLength(context.getEnvironment().getProperty(PREFIX + "username"))
-                    || StringUtils.hasLength(context.getEnvironment().getProperty(PREFIX + "password"));
-        }
     }
 }

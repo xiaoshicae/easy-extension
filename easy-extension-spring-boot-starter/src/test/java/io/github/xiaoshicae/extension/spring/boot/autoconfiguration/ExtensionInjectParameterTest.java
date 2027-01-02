@@ -1,9 +1,5 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfiguration;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import io.github.xiaoshicae.extension.core.Binding;
 import io.github.xiaoshicae.extension.core.ExtensionContext;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
@@ -15,14 +11,22 @@ import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.Doma
 import io.github.xiaoshicae.extension.spring.boot.autoconfiguration.fixture.DomainConfig;
 import io.github.xiaoshicae.extension.spring.boot.minimalfixture.MinimalConfig;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.CustomAutowireConfigurer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.context.annotation.Scope;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.core.NestedExceptionUtils;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -47,11 +51,16 @@ public class ExtensionInjectParameterTest {
         }
     }
 
-    public static class CollectionConsumer {
-        final Set<Pay> set;
+    /** What Lombok's {@code @RequiredArgsConstructor} makes of annotated fields: it does not annotate the parameters. */
+    public static class RequiredArgsConsumer {
+        @ExtensionInject
+        private final Ship single;
+        @ExtensionInject
+        private final List<Pay> all;
 
-        public CollectionConsumer(@ExtensionInject Set<Pay> set) {
-            this.set = set;
+        public RequiredArgsConsumer(Ship single, List<Pay> all) {
+            this.single = single;
+            this.all = all;
         }
     }
 
@@ -73,53 +82,78 @@ public class ExtensionInjectParameterTest {
     }
 
     @Test
-    public void testUnsupportedParameterTypesKeepPlainSpringInjection() {
-        // @ExtensionInject only defines "X" and "List<X>"; on any other type (Set, Collection, ...) parameters
-        // used to be injected by Spring by type, and must keep starting up that way
-        runner.withUserConfiguration(CollectionConsumer.class).run(context -> {
-            assertNull(context.getStartupFailure());
-            assertTrue(context.getBean(CollectionConsumer.class).set.contains(context.getBean(RetailBusiness.class)));
+    public void testAnnotatedFinalFieldsReplaceWhatAPlainConstructorReceived() {
+        runner.withUserConfiguration(RequiredArgsConsumer.class).run(context -> {
+            RequiredArgsConsumer consumer = context.getBean(RequiredArgsConsumer.class);
+            assertTrue(Proxy.isProxyClass(consumer.single.getClass()), "the constructor already received the proxy");
+            assertEquals("ExtensionProxyList[" + Pay.class.getName() + "]", consumer.all.toString(),
+                    "the constructor received every Pay bean, the field has the all-matched view");
         });
     }
 
-    /** Neither an extension point nor a List of one, and one parameter that is. */
-    @Scope("prototype")
-    public static class UnsupportedConsumer {
-        final Object[] injected;
+    /** They contain the proxy. */
+    public static class WrappedConsumer {
+        final List<Object> injected;
 
-        public UnsupportedConsumer(@ExtensionInject Set<Pay> set, @ExtensionInject Pay[] array, @ExtensionInject RetailBusiness noExtensionPoint,
-                                   @ExtensionInject Pay supported, @ExtensionInject Optional<Pay> optional, @ExtensionInject ObjectProvider<Pay> provider) {
-            injected = new Object[]{set, array, noExtensionPoint, supported, optional.orElseThrow(), provider.getObject()};
+        public WrappedConsumer(@ExtensionInject Optional<Pay> optional, @ExtensionInject ObjectProvider<Pay> provider) {
+            injected = List.of(optional.orElseThrow(), provider.getObject());
         }
     }
 
     @Test
-    public void testAnIgnoredAnnotationIsReportedOncePerParameter() {
-        Logger logger = (Logger) LoggerFactory.getLogger("io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.postprocessor");
-        ListAppender<ILoggingEvent> logs = new ListAppender<>();
-        logs.start();
-        logger.addAppender(logs);
-        try {
-            runner.withUserConfiguration(UnsupportedConsumer.class).run(context -> {
-                assertNull(context.getStartupFailure());
-                for (int i = 0; i < 3; i++) {
-                    Object[] injected = context.getBean(UnsupportedConsumer.class).injected;
-                    for (int proxy : new int[]{3, 4, 5}) {
-                        assertTrue(Proxy.isProxyClass(injected[proxy].getClass()), "parameter " + proxy);
-                    }
-                }
-            });
-        } finally {
-            logger.detachAppender(logs);
+    public void testAnOptionalAndAnObjectProviderContainTheProxy() {
+        runner.withUserConfiguration(WrappedConsumer.class).run(context ->
+                context.getBean(WrappedConsumer.class).injected.forEach(injected -> assertSame(context.getBean(Pay.class), injected)));
+    }
+
+    public static class SetConsumer {
+        public SetConsumer(@ExtensionInject Set<Pay> set) {
         }
-        List<String> warnings = logs.list.stream().filter(event -> event.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
-        assertEquals(3, warnings.size(), warnings.toString());
-        List<String> types = List.of("java.util.Set<" + Pay.class.getName() + ">", Pay.class.getName() + "[]", RetailBusiness.class.getName());
-        for (int i = 0; i < 3; i++) {
-            assertTrue(warnings.get(i).contains("parameter " + i + " of public " + UnsupportedConsumer.class.getName() + "("), warnings.get(i));
-            assertTrue(warnings.get(i).contains("@ExtensionInject cannot inject [" + types.get(i) + "]: it takes an extension point X or a List<X>"),
-                    warnings.get(i));
+    }
+
+    public static class ArrayConsumer {
+        public ArrayConsumer(@ExtensionInject Pay[] array) {
         }
+    }
+
+    public static class ClassConsumer {
+        public ClassConsumer(@ExtensionInject RetailBusiness noExtensionPoint) {
+        }
+    }
+
+    public static class RawListConsumer {
+        public RawListConsumer(@ExtensionInject @SuppressWarnings("rawtypes") List list) {
+        }
+    }
+
+    public static class SetOrNothingConsumer {
+        @Autowired(required = false)
+        public SetOrNothingConsumer(@ExtensionInject Set<Pay> set) {
+        }
+
+        public SetOrNothingConsumer() {
+        }
+    }
+
+    /** Spring would inject the beans of the type, whatever the business is. */
+    @Test
+    public void testAParameterOfAnUnsupportedTypeIsAnError() {
+        Map.of(SetConsumer.class, "java.util.Set<" + Pay.class.getName() + ">", ArrayConsumer.class, Pay.class.getName() + "[]",
+                ClassConsumer.class, RetailBusiness.class.getName(), RawListConsumer.class, "java.util.List<?>",
+                SetOrNothingConsumer.class, "java.util.Set<" + Pay.class.getName() + ">").forEach((consumer, type) ->
+                runner.withUserConfiguration(consumer).run(context -> {
+                    assertNotNull(context.getStartupFailure(), consumer.getSimpleName());
+                    Throwable cause = NestedExceptionUtils.getMostSpecificCause(context.getStartupFailure());
+                    assertInstanceOf(BeanCreationException.class, cause);
+                    assertTrue(cause.getMessage().startsWith("constructor parameter 0 of [" + consumer.getName() + "]: " + unsupported(type)),
+                            cause.getMessage());
+                }));
+    }
+
+    private static String unsupported(String type) {
+        return "@ExtensionInject cannot inject [" + type + "]: it takes an extension point X or a List<X>. For the implementations that answer "
+                + "the current request use List<X>; for all beans use a Map<String, X> without @ExtensionInject; for a type that is no "
+                + "extension point remove @ExtensionInject.";
     }
 
     public static class SetFieldConsumer {
@@ -132,9 +166,8 @@ public class ExtensionInjectParameterTest {
         runner.withUserConfiguration(SetFieldConsumer.class).run(context -> {
             Throwable failure = context.getStartupFailure();
             assertNotNull(failure);
-            assertTrue(failure.getMessage().contains("field [set] of class [" + SetFieldConsumer.class.getName() + "]: @ExtensionInject cannot inject "
-                    + "[java.util.Set<" + Pay.class.getName() + ">]: it takes an extension point X or a List<X>. For the implementations that answer "
-                    + "the current request use List<X>; for all beans of the type remove @ExtensionInject."), failure.getMessage());
+            assertTrue(failure.getMessage().contains("field [set] of class [" + SetFieldConsumer.class.getName() + "]: "
+                    + unsupported("java.util.Set<" + Pay.class.getName() + ">")), failure.getMessage());
         });
     }
 
@@ -152,6 +185,78 @@ public class ExtensionInjectParameterTest {
     public static class UnscannedFieldConsumer {
         @ExtensionInject
         MinimalConfig.Greeting greeting;
+    }
+
+    static class Chicken {
+        private final Egg egg;
+
+        Chicken(@Lazy Egg egg) {
+            this.egg = egg;
+        }
+    }
+
+    static class Egg {
+        private final Chicken chicken;
+
+        Egg(Chicken chicken) {
+            this.chicken = chicken;
+        }
+
+        Chicken chicken() {
+            return chicken;
+        }
+    }
+
+    /** The starter replaces the component of Spring that decides about injection points, {@code @Lazy} among others. */
+    @Test
+    public void testLazyParametersOfTheApplicationStillWork() {
+        runner.withBean(Chicken.class).withBean(Egg.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            Chicken chicken = context.getBean(Chicken.class);
+            assertNotSame(context.getBean(Egg.class), chicken.egg);
+            assertSame(chicken, chicken.egg.chicken());
+        });
+    }
+
+    /** A qualifier of the application that does not use Spring's {@code @Qualifier}. */
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface Backup {
+    }
+
+    record Warehouse(String name) {
+    }
+
+    record Restore(@Backup Warehouse from) {
+    }
+
+    @Configuration
+    static class CustomQualifier {
+        @Bean
+        static CustomAutowireConfigurer qualifierTypes() {
+            CustomAutowireConfigurer configurer = new CustomAutowireConfigurer();
+            configurer.setCustomQualifierTypes(Set.of(Backup.class));
+            return configurer;
+        }
+
+        @Bean
+        Warehouse north() {
+            return new Warehouse("north");
+        }
+
+        @Bean
+        @Backup
+        Warehouse south() {
+            return new Warehouse("south");
+        }
+    }
+
+    /** They are added to the component that the starter replaces. */
+    @Test
+    public void testQualifierTypesOfTheApplicationStillWork() {
+        runner.withUserConfiguration(CustomQualifier.class).withBean(Restore.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            assertEquals("south", context.getBean(Restore.class).from().name());
+        });
     }
 
     @Test

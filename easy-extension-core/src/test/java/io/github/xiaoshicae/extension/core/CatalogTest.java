@@ -3,6 +3,8 @@ package io.github.xiaoshicae.extension.core;
 import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.Fixtures.*;
 import io.github.xiaoshicae.extension.core.annotation.Ability;
+import io.github.xiaoshicae.extension.core.annotation.Business;
+import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.core.catalog.AbilityInfo;
 import io.github.xiaoshicae.extension.core.catalog.BusinessInfo;
 import io.github.xiaoshicae.extension.core.catalog.ExtensionCatalog;
@@ -13,7 +15,9 @@ import io.github.xiaoshicae.extension.core.exception.RegistrationException;
 import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,6 +103,28 @@ public class CatalogTest {
         assertEquals(Param.class, payOnly().ability(new InheritedGenericAbility()).build().catalog().matcherParamType());
     }
 
+    @Ability(code = "ability.headers")
+    public static class HeadersAbility implements Matcher<Map<String, String>>, Pay {
+        @Override
+        public boolean match(Map<String, String> headers) {
+            return headers.containsKey("alipay");
+        }
+
+        @Override
+        public String pay() {
+            return "headers";
+        }
+    }
+
+    @Test
+    public void testAGenericParamTypeIsReportedWithoutItsArguments() {
+        ExtensionContext<Map<String, String>> context = ExtensionContext.<Map<String, String>>builder().strict(false)
+                .extensionPoint(Pay.class).defaultImplementation(new DefaultPay()).ability(new HeadersAbility())
+                .business(BusinessDefinition.<Map<String, String>>of("biz.any", headers -> true, new Object()).ability("ability.headers")).build();
+        assertEquals(Map.class, context.catalog().matcherParamType());
+        assertEquals("headers", context.resolve(Map.of("alipay", "1")).first(Pay.class).pay());
+    }
+
     @Test
     public void testMatcherParamTypeIsUnknownForLambdasAndCanBeGivenExplicitly() {
         ExtensionContextBuilder<Param> builder = payOnly().ability(AbilityDefinition.of("ability.lambda", param -> true, new Plain()));
@@ -176,6 +202,45 @@ public class CatalogTest {
                 + Param.class.getName() + "]", e.getMessage());
 
         assertEquals(Param.class, payOnly().ability(new ObjectMatcherAbility()).matcherParamType(Param.class).build().catalog().matcherParamType());
+    }
+
+    public interface ParamMatcher extends Matcher<Param> {
+    }
+
+    @Ability(code = "ability.sub-interface")
+    public static class SubInterfaceAbility implements ParamMatcher, Pay {
+        @Override
+        public boolean match(Param param) {
+            return true;
+        }
+
+        @Override
+        public String pay() {
+            return "sub-interface";
+        }
+    }
+
+    @Test
+    public void testTheParamTypeIsFoundThroughASubInterfaceAndBehindAProxy() {
+        assertEquals(Param.class, payOnly().ability(new SubInterfaceAbility()).build().catalog().matcherParamType());
+
+        Object proxy = Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Pay.class, Matcher.class}, (self, method, args) -> true);
+        assertEquals(Param.class, payOnly().business(proxy, ProxiedBusiness.class).build().catalog().matcherParamType());
+    }
+
+    @Business(code = "biz.proxied")
+    public static class ProxiedBusiness extends SimpleBusiness {
+    }
+
+    @ExtensionPoint(scenarios = {"create", "refund"}, version = 3)
+    public interface Documented {
+        void run();
+    }
+
+    @Test
+    public void testTheCatalogShowsWhatTheAnnotationOfAnExtensionPointSays() {
+        ExtensionPointInfo info = ExtensionContext.<Param>builder().extensionPoint(Documented.class).build().catalog().extensionPoints().get(0);
+        assertEquals(new ExtensionPointInfo(Documented.class, 3, List.of("create", "refund")), info);
     }
 
     @Test

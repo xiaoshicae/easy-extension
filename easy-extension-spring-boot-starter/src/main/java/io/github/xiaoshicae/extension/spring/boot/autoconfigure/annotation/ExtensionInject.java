@@ -19,10 +19,21 @@ import java.lang.annotation.Target;
  * Works on fields as well as constructor and method parameters. The injected proxy already resolves on every
  * call, so {@code @Lazy} has no additional effect on it.
  * <p>
- * No other type is supported. A field of another type ({@code Set<X>}, ...) fails the startup. On a parameter the annotation
- * is ignored: Spring injects the beans of the type, whatever the business is. This is logged as a warning and will fail the
- * startup in 6.0. {@code Optional<X>} and {@code ObjectProvider<X>} parameters are an exception that stays: they contain the
- * proxy of {@code X}. Do not wrap a {@code List<X>} that way, it would contain all beans of the type.
+ * An extension point has to be injected with this annotation, whether it is one or a list. Without it, e.g. with
+ * {@code @Autowired} or as a plain constructor parameter, the startup fails: a {@code List<X>} would have the beans of all
+ * businesses, whatever the business of the request is. For one particular bean ask for its class or add a
+ * {@code @Qualifier}. An implementation that builds on another one does the same, because the proxy could lead back to the
+ * implementation itself. For all beans ask for a {@code Map<String, X>}, or for an {@code ObjectProvider<X>} if their order matters.
+ * </p>
+ * <p>
+ * No other type is supported: a {@code Set<X>}, an {@code X[]} or a class fails the startup, too. {@code Optional<X>} and
+ * {@code ObjectProvider<X>} parameters are an exception: they contain the proxy of {@code X}. Do not wrap a {@code List<X>}
+ * that way, it would contain all beans of the type.
+ * </p>
+ * <p>
+ * For {@code X} itself, the types that its methods return and the checked exceptions that they declare have to be public,
+ * otherwise the startup fails: a proxy cannot pass on any other. Nothing else is checked. A {@code List<X>} has the implementations
+ * themselves; with an {@code Optional<X>} or {@code ObjectProvider<X>}, only the call of such a method fails.
  * </p>
  */
 @Target({ElementType.FIELD, ElementType.PARAMETER})

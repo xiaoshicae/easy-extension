@@ -2,6 +2,7 @@ package io.github.xiaoshicae.extension.core;
 
 import io.github.xiaoshicae.extension.core.annotation.ExtensionPoint;
 import io.github.xiaoshicae.extension.core.catalog.ExtensionCatalog;
+import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
 import io.github.xiaoshicae.extension.core.exception.RegistrationException;
 import org.junit.jupiter.api.Test;
 
@@ -109,6 +110,30 @@ public class DefaultImplementationTest {
         assertEquals(hook.hashCode(), hook.hashCode());
     }
 
+    interface HiddenSettings {
+        default int timeout(int factor) {
+            return 30 * factor;
+        }
+    }
+
+    @ExtensionPoint
+    public interface Configurable extends HiddenSettings {
+        void configure(List<String> trail);
+
+        default String name() {
+            return "unnamed";
+        }
+    }
+
+    @Test
+    public void testDefaultMethodsOfANoOpDefaultReturnWhatTheyCompute() {
+        ExtensionContext<Param> context = ExtensionContext.<Param>builder().strict(false).extensionPoint(Configurable.class).build();
+        Configurable configurable = context.resolve(Param.of("x")).first(Configurable.class);
+
+        assertEquals("unnamed", configurable.name());
+        assertEquals(60, configurable.timeout(2), "inherited from a package-private interface");
+    }
+
     @Test
     public void testNoOpDefaultIsNotListedAsAnExplicitDefaultImplementation() {
         ExtensionCatalog catalog = ExtensionContext.<Param>builder().extensionPoint(Hook.class).build().catalog();
@@ -117,10 +142,39 @@ public class DefaultImplementationTest {
         assertEquals(List.of(), catalog.defaultImplementations());
     }
 
+    public interface Answering {
+        String answer();
+    }
+
+    @ExtensionPoint
+    public interface InheritsAnAnswer extends Answering {
+        void run();
+    }
+
     @Test
     public void testExtensionPointWithAReturnValueStillNeedsAnExplicitDefault() {
+        for (Class<?> point : List.of(Greeting.class, InheritsAnAnswer.class)) { // declared or inherited
+            RegistrationException e = assertThrows(RegistrationException.class, () -> ExtensionContext.<Param>builder().extensionPoint(point).build());
+            assertEquals("extension point [" + point.getName() + "] has no default implementation: add a @DefaultImplementation class for it "
+                    + "(only an extension point whose methods all return void gets a no-op default automatically)", e.getMessage());
+        }
+    }
+
+    @ExtensionPoint
+    public interface PoliteGreeting extends Greeting {
+    }
+
+    @Test
+    public void testADefaultMayBeGivenForAnExtensionPointAndItsParent() {
+        PoliteGreeting both = name -> "dear " + name;
+        ExtensionContextBuilder<Param> builder = ExtensionContext.<Param>builder().strict(false)
+                .extensionPoint(Greeting.class, PoliteGreeting.class)
+                .defaultImplementation(DefaultImplementationDefinition.of(both).forPoints(Greeting.class, PoliteGreeting.class));
+
+        assertSame(both, builder.build().resolve(Param.of("x")).first(Greeting.class));
+        // claimed by name: another default for the parent is a conflict here, not the one that takes precedence
         RegistrationException e = assertThrows(RegistrationException.class,
-                () -> ExtensionContext.<Param>builder().extensionPoint(Greeting.class).build());
-        assertTrue(e.getMessage().contains("only an extension point whose methods all return void"));
+                () -> builder.defaultImplementationFor(Greeting.class, name -> "hello " + name).build());
+        assertTrue(e.getMessage().startsWith("extension point [" + Greeting.class.getName() + "] has more than one default implementation: ["), e.getMessage());
     }
 }

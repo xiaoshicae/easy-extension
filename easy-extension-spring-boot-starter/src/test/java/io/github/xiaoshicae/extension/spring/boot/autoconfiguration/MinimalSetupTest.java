@@ -18,12 +18,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
@@ -124,6 +126,43 @@ public class MinimalSetupTest {
     @Test
     public void testAnEndpointInsideTheBoundPathsNeedsAnIdentityEvenIfItIgnoresExtensionPoints() {
         runner.run(ctx -> assertEquals("422 NO_BUSINESS_MATCHED", answer(mvc(ctx), get("/ping"))));
+    }
+
+    @Test
+    public void testTheErrorSaysHowToExcludeAnEndpointThatNeedsNoBusiness() {
+        runner.run(ctx -> {
+            String message = mvc(ctx).perform(get("/shop/ping").contextPath("/shop")).andReturn().getResolvedException().getMessage();
+            assertTrue(message.startsWith("no business matched: the matcher param is null, "), message);
+            assertTrue(message.endsWith("; if GET /ping needs no business, exclude its path instead, "
+                    + "e.g. with easy-extension.session-exclude-path-patterns"), message);
+        });
+        // the path of the message, as it is: the property does not know the context path
+        runner.withPropertyValues("easy-extension.session-exclude-path-patterns=/ping").run(ctx ->
+                assertEquals("200 pong", answer(mvc(ctx), get("/shop/ping").contextPath("/shop"))));
+    }
+
+    /** E.g. the fallback of a single-page application: its pattern also matches the other endpoints. */
+    @RestController
+    static class Fallback {
+        @GetMapping("/{page}")
+        String page(@PathVariable("page") String page) {
+            return "page " + page;
+        }
+    }
+
+    @Test
+    public void testFollowingTheHintForAFallbackKeepsTheOtherEndpointsBound() {
+        WebApplicationContextRunner withFallback = runner.withUserConfiguration(Fallback.class);
+        withFallback.run(ctx -> {
+            String message = mvc(ctx).perform(get("/about")).andReturn().getResolvedException().getMessage();
+            assertTrue(message.contains("; if GET /about needs no business, "), message);
+        });
+        withFallback.withPropertyValues("easy-extension.session-exclude-path-patterns=/about").run(ctx -> {
+            MockMvc mvc = mvc(ctx);
+
+            assertEquals("200 page about", answer(mvc, get("/about")));
+            assertEquals("200 hello from retail", answer(mvc, get("/hello").header("X-Biz-Code", "biz.retail")));
+        });
     }
 
     @Test

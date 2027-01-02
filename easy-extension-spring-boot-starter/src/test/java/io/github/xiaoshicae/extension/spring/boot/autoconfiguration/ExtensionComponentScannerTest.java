@@ -48,8 +48,10 @@ public class ExtensionComponentScannerTest {
         // an @ExtensionPoint on a class is not an extension point, and plain classes are not providers
         assertEquals(0, beanFactory.getBeanNamesForType(Domain.NotAnExtensionPoint.class, true, false).length);
         assertEquals(0, beanFactory.getBeanNamesForType(Domain.OrderService.class, true, false).length);
-        assertFalse(beanFactory.containsBeanDefinition(
-                ExtensionPointBeanNameGenerator.genFirstMatchedExtensionBeanName(Domain.NotAnExtensionPoint.class.getName())));
+        for (Class<?> noPoint : new Class<?>[]{Domain.NotAnExtensionPoint.class, Domain.NotAnAbility.class}) {
+            assertFalse(beanFactory.containsBeanDefinition(
+                    ExtensionPointBeanNameGenerator.genFirstMatchedExtensionBeanName(noPoint.getName())), noPoint.getName());
+        }
     }
 
     @Test

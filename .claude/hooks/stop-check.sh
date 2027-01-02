@@ -4,7 +4,7 @@
 # 触发: 每次 Claude 响应结束前
 # 行为:
 #   1. 改动模块 mvn test-compile      — 全量编译验证 (跨模块影响)
-#   2. 改动模块 mvn test              — 增量测试 (本轮改动模块及其反向依赖)
+#   2. 改动模块 mvn test              — 增量测试 (本轮改动模块及其上下游)
 #   3. (可选) IntelliJ 插件 gradle compileJava (仅当插件的 .java 文件被改动;下载不到 IntelliJ Platform 时跳过)
 # 任一项失败 → exit 2,Claude 会继续修复
 #
@@ -52,10 +52,11 @@ ${COMPILE_OUT}
     FAIL=1
   fi
 
-  # 1b. 增量测试 (跑改动模块及其下游) - -amd: also-make-dependents
+  # 1b. 增量测试 - -amd (also-make-dependents) 跑下游; -am 让上游取自当前代码,
+  #     否则 Maven 用 ~/.m2 里已发布的同版本 jar,下游测试会误报失败
   if [ "${EASY_EXT_HOOK_SKIP_TEST:-0}" != "1" ] && [ "$FAIL" -eq 0 ]; then
-    if TEST_OUT=$(mvn -q -pl "$MODS" -amd test -Dgpg.skip=true 2>&1); then :; else
-      ERRORS="${ERRORS}[Stop] mvn test 失败 (modules: $MODS + 下游):
+    if TEST_OUT=$(mvn -q -pl "$MODS" -am -amd test -Dgpg.skip=true 2>&1); then :; else
+      ERRORS="${ERRORS}[Stop] mvn test 失败 (modules: $MODS + 上下游):
 ${TEST_OUT}
 
 "

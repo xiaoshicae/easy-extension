@@ -11,17 +11,12 @@ import io.github.xiaoshicae.extension.core.catalog.ExtensionCatalog;
 import io.github.xiaoshicae.extension.core.definition.AbilityDefinition;
 import io.github.xiaoshicae.extension.core.definition.BusinessDefinition;
 import io.github.xiaoshicae.extension.core.definition.DefaultImplementationDefinition;
+import io.github.xiaoshicae.extension.spring.boot.autoconfigure.ProviderBeans.Provider;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.scanner.ExtensionPointHolder;
-import org.springframework.aop.scope.ScopedProxyUtils;
-import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
-import org.springframework.util.ClassUtils;
 
-import java.lang.annotation.Annotation;
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.function.BiConsumer;
+import java.util.List;
 
 /**
  * The {@link ExtensionContext} bean. It exists from the start, so that extension point proxies and other beans can
@@ -56,55 +51,25 @@ public class DeferredExtensionContext<T> implements ExtensionContext<T>, SmartIn
     private ExtensionContext<T> build() {
         ExtensionContextBuilder<T> builder = ExtensionContext.builder();
 
-        for (ExtensionPointHolder holder : beanFactory.getBeansOfType(ExtensionPointHolder.class).values()) {
-            builder.extensionPoint(holder.getExtensionPointClass());
-        }
-        forEachAnnotated(DefaultImplementation.class, (bean, userClass) -> {
-            if (userClass.isAnnotationPresent(DefaultImplementation.class)) {
-                builder.defaultImplementation(bean, userClass);
-            } else {
-                // the annotation sits on the @Bean method (e.g. a lambda for a single-method extension point)
-                builder.defaultImplementation(DefaultImplementationDefinition.of(bean));
-            }
-        });
-        forEachAnnotated(Ability.class, builder::ability);
-        forEachAnnotated(Business.class, builder::business);
+        List<Class<?>> points = beanFactory.getBeansOfType(ExtensionPointHolder.class).values().stream()
+                .<Class<?>>map(ExtensionPointHolder::getExtensionPointClass).toList();
+        points.forEach(builder::extensionPoint);
+        // before any definition: one that refers to a lazy bean creates it, and its proxy may hide the annotation from Spring
+        ProviderBeans providers = new ProviderBeans(beanFactory);
+        List<Provider> defaults = providers.found(DefaultImplementation.class);
+        List<Provider> abilities = providers.annotated(Ability.class);
+        List<Provider> businesses = providers.annotated(Business.class);
+        new DefaultImplementationBeans(points).choose(defaults, beanFactory.getBeansOfType(DefaultImplementationDefinition.class).values())
+                .forEach(builder::defaultImplementation);
+        abilities.forEach(ability -> builder.ability(ability.bean(), ability.userClass()));
+        businesses.forEach(business -> builder.business(business.bean(), business.userClass()));
         // providers declared without annotations
-        beanFactory.getBeansOfType(DefaultImplementationDefinition.class).values().forEach(builder::defaultImplementation);
         beanFactory.getBeansOfType(AbilityDefinition.class).values().forEach(definition -> builder.ability((AbilityDefinition<T>) definition));
         beanFactory.getBeansOfType(BusinessDefinition.class).values().forEach(definition -> builder.business((BusinessDefinition<T>) definition));
 
         builder.strict(!properties.isAllowUnknownBusiness());
         builder.matcherParamType(properties.getMatcherParamType());
         return builder.build();
-    }
-
-    /**
-     * Hands every bean carrying the annotation to the consumer together with its user class: for a Spring proxy
-     * (AOP, CGLIB) the class behind it, which is where the annotations and implemented interfaces are read from.
-     * A scoped bean ({@code @RefreshScope}, ...) consists of a proxy and its current target: only the proxy counts, it
-     * finds the target of the moment on every call.
-     */
-    private void forEachAnnotated(Class<? extends Annotation> annotation, BiConsumer<Object, Class<?>> consumer) {
-        Set<String> names = new LinkedHashSet<>();
-        for (String name : beanFactory.getBeanNamesForAnnotation(annotation)) {
-            // with a proxy of the interfaces only the target carries the annotation
-            names.add(ScopedProxyUtils.isScopedTarget(name) ? ScopedProxyUtils.getOriginalBeanName(name) : name);
-        }
-        for (String name : names) {
-            Object bean = beanFactory.getBean(name);
-            if (!isNullBean(bean)) {
-                consumer.accept(bean, ClassUtils.getUserClass(AopUtils.getTargetClass(bean)));
-            }
-        }
-    }
-
-    /**
-     * What a {@code @Bean} method that returned {@code null} becomes: an object of Spring that equals {@code null}. Beans of
-     * the application are not asked, their {@code equals} may not expect it.
-     */
-    private static boolean isNullBean(Object bean) {
-        return bean.getClass().getPackageName().startsWith("org.springframework.") && bean.equals(null);
     }
 
     private ExtensionContext<T> delegate() {

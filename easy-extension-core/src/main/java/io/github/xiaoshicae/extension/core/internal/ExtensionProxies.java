@@ -10,9 +10,11 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.AbstractList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Set;
 import java.util.Spliterator;
 import java.util.function.Consumer;
 
@@ -59,13 +61,16 @@ public final class ExtensionProxies {
     }
 
     /**
-     * Whether calls through a proxy are part of what repeats. The stack trace holds the innermost calls: only methods of the
-     * application if one of them calls itself, however many extension points were called on the way there.
+     * Whether calls through a proxy are part of what repeats, i.e. one method of a proxy is among the innermost calls twice.
+     * If a method of the application calls itself, the stack trace holds little else; on a small stack also the extension
+     * points that were called on the way there, each of them once.
      */
     private static boolean repeatsProxyCalls(StackOverflowError overflow) {
-        int calls = 0;
-        for (StackTraceElement frame : overflow.getStackTrace()) {
-            if (frame.getClassName().equals(FirstHandler.class.getName()) && ++calls == 2) {
+        StackTraceElement[] frames = overflow.getStackTrace();
+        Set<String> proxyMethods = new HashSet<>();
+        for (int i = 1; i < frames.length; i++) {
+            if (frames[i - 1].getClassName().equals(FirstHandler.class.getName())
+                    && !proxyMethods.add(frames[i].getClassName() + "." + frames[i].getMethodName())) {
                 return true;
             }
         }

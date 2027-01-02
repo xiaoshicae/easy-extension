@@ -12,7 +12,8 @@ import java.lang.annotation.Target;
 /**
  * Adds packages to scan for extension points ({@code @ExtensionPoint} interfaces), abilities, businesses and default
  * implementations. Optional: the auto-configuration package of a Spring Boot application is always scanned; use this
- * for classes outside of it (e.g. another module), or in a context without auto-configuration.
+ * for classes outside of it (e.g. another module), or in a context without auto-configuration, which has to import
+ * {@code EasyExtensionAutoConfiguration} as well.
  * The package of the annotated class is always included.
  */
 @Retention(RetentionPolicy.RUNTIME)
@@ -22,7 +23,7 @@ import java.lang.annotation.Target;
 public @interface ExtensionScan {
 
     /**
-     * Additional packages to scan.
+     * Additional packages to scan. A placeholder ({@code "${...}"}) may stand for several, separated by commas.
      */
     String[] basePackages() default {};
 }

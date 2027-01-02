@@ -52,7 +52,8 @@ public interface ExtensionContext<T> {
     Binding bind(T param);
 
     /**
-     * Binds an existing resolution to the current thread, e.g. to continue a request on another thread.
+     * Binds an existing resolution to the current thread, e.g. to continue a request on another thread. An implementation that
+     * hands out resolutions of its own has to accept them here as well: this is how an asynchronous request goes on.
      */
     Binding bind(Resolution resolution);
 
@@ -181,8 +182,11 @@ public interface ExtensionContext<T> {
 
     /**
      * A proxy of the extension point that, on every call, forwards to {@code current().first(point)}.
-     * Exceptions of the implementation are rethrown as they are. A stack overflow in calls of proxies that lead to each
-     * other gets a message that explains it, with the original error as its cause.
+     * Exceptions of the implementation are rethrown as they are; only a checked exception that the method does not declare
+     * arrives as the cause of an {@link java.lang.reflect.UndeclaredThrowableException}, as with every JDK proxy. A stack
+     * overflow in calls of proxies that lead to each other gets a message that explains it, with the original error as its cause.
+     * <p>As with every JDK proxy of a public interface, a method that returns a type that is not public, or throws such a checked
+     * exception, ends in an {@link IllegalAccessError}.</p>
      */
     default <E> E proxy(Class<E> point) {
         return ExtensionProxies.proxy(this, point);

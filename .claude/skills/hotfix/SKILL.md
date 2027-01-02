@@ -85,7 +85,7 @@ CLAUDE_PUSH=1 git push
 
 ```
 ⚠️  Hotfix 已推送,记得在 <预计时间> 之前补做:
-   - mvn -pl <modules> -amd test
+   - mvn -pl <modules> -am -amd test
    - /push 完整规范审查
    - 公共 API 兼容性检查
    - 如改了 public API,bump version 并同步 README/doc

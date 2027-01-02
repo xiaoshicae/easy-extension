@@ -4,6 +4,8 @@ import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
@@ -19,12 +21,17 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Renders classes for the admin UI, from their source or, without one, from reflection.
@@ -53,10 +60,11 @@ public class ClassUtils {
 
         buildClassInfo(builder, clazz);
 
-        Field[] declaredFields = clazz.getDeclaredFields();
+        // as written: without bridge methods, lambda bodies and the like
+        Field[] declaredFields = Arrays.stream(clazz.getDeclaredFields()).filter(field -> !field.isSynthetic()).toArray(Field[]::new);
         buildFieldInfo(builder, declaredFields);
 
-        Method[] declaredMethods = clazz.getDeclaredMethods();
+        Method[] declaredMethods = Arrays.stream(clazz.getDeclaredMethods()).filter(method -> !method.isSynthetic()).toArray(Method[]::new);
         if (declaredFields.length > 0 && declaredMethods.length > 0) {
             builder.append("\n\n");
         }
@@ -67,6 +75,11 @@ public class ClassUtils {
         }
         builder.append("}\n");
         return builder.toString();
+    }
+
+    /** The simple name; an anonymous class has none and is named like its class file. */
+    public static String displayName(Class<?> clazz) {
+        return clazz.isAnonymousClass() ? clazz.getName().substring(clazz.getName().lastIndexOf('.') + 1) : clazz.getSimpleName();
     }
 
     private static void buildAnnotation(StringBuilder builder, Annotation[] annotations, String prefix) {
@@ -93,7 +106,7 @@ public class ClassUtils {
             builder.append("class ");
         }
 
-        builder.append(clazz.getSimpleName());
+        builder.append(displayName(clazz));
 
         Class<?> superclass = clazz.getSuperclass();
         if (superclass != null && !superclass.equals(Object.class)) {
@@ -212,15 +225,16 @@ public class ClassUtils {
     }
 
     /**
-     * Declaration and comment of the type with the given simple name, which may be nested or not public.
+     * Declaration and comment of the type with the given name, which may be nested or not public.
      *
      * @param sourceCode the Java source code to parse
-     * @param simpleName the type to look for, {@code null} for the public top-level type
+     * @param name       the type to look for, by its canonical name or, if there is none of this name, by its simple name;
+     *                   {@code null} for the public top-level type
      * @return the declaration and its comment, both empty when there is no such type or the source cannot be parsed
      */
-    public static ClassInfoResult parseClassInfo(String sourceCode, String simpleName) {
-        return findType(sourceCode, simpleName)
-                .map(type -> new ClassInfoResult(type.toString(), type.getComment().map(Comment::asString).orElse("")))
+    public static ClassInfoResult parseClassInfo(String sourceCode, String name) {
+        return withType(sourceCode, name,
+                type -> new ClassInfoResult(type.toString(), type.getComment().map(Comment::asString).orElse("")))
                 .orElseGet(() -> new ClassInfoResult("", ""));
     }
 
@@ -253,22 +267,42 @@ public class ClassUtils {
      * methods that do not implement the interface are left out.
      *
      * @param sourceCode the source of the implementation
-     * @param simpleName the implementation class, {@code null} for the public top-level type
+     * @param name       the implementation class, named as in {@link #parseClassInfo(String, String)}
      * @param iface      the interface to keep
      * @return the reduced declaration, empty when the source cannot be parsed
      */
-    public static String transformSourceCodeWithInterface(String sourceCode, String simpleName, Class<?> iface) {
-        TypeDeclaration<?> type = findType(sourceCode, simpleName).orElse(null);
-        if (type == null) {
-            return "";
+    public static String transformSourceCodeWithInterface(String sourceCode, String name, Class<?> iface) {
+        return transformSourceCodeWithInterfaces(sourceCode, name, List.of(iface)).getOrDefault(iface, "");
+    }
+
+    /**
+     * The same for every interface of an implementation that has several, while the source is parsed only once.
+     *
+     * @return the reduced declaration by interface, empty when the source cannot be parsed
+     */
+    public static Map<Class<?>, String> transformSourceCodeWithInterfaces(String sourceCode, String name, Collection<Class<?>> ifaces) {
+        return withType(sourceCode, name, type -> {
+            List<BodyDeclaration<?>> members = List.copyOf(type.getMembers());
+            List<ClassOrInterfaceType> implemented = type instanceof NodeWithImplements<?> node ? List.copyOf(node.getImplementedTypes()) : List.of();
+            Map<Class<?>, String> result = new LinkedHashMap<>();
+            ifaces.forEach(iface -> result.put(iface, reduced(type, members, implemented, iface)));
+            return result;
+        }).orElse(Map.of());
+    }
+
+    /**
+     * In the type itself, not in a copy: a copy is not part of the file, and has lost the comments in front of the type that
+     * the parser counts to the file, e.g. because an empty line follows.
+     */
+    private static String reduced(TypeDeclaration<?> type, List<BodyDeclaration<?>> members, List<ClassOrInterfaceType> implemented, Class<?> iface) {
+        if (type instanceof NodeWithImplements<?> node) {
+            List<ClassOrInterfaceType> named = implemented.stream().filter(t -> isNamed(t, iface)).toList();
+            node.setImplementedTypes(new NodeList<>(named.isEmpty() ? implemented : named));
         }
-        if (type instanceof NodeWithImplements<?> node
-                && node.getImplementedTypes().stream().anyMatch(t -> isNamed(t, iface))) {
-            node.getImplementedTypes().removeIf(t -> !isNamed(t, iface));
-        }
-        Set<MethodDeclaration> implementing = implementingMethods(type, iface);
-        type.getMembers().removeIf(member -> member instanceof FieldDeclaration || member instanceof TypeDeclaration
-                || member instanceof MethodDeclaration method && !implementing.contains(method));
+        List<MethodDeclaration> methods = members.stream().filter(MethodDeclaration.class::isInstance).map(MethodDeclaration.class::cast).toList();
+        Set<MethodDeclaration> implementing = implementingMethods(methods, iface);
+        type.setMembers(new NodeList<>(members.stream().filter(member -> member instanceof MethodDeclaration method ? implementing.contains(method)
+                : !(member instanceof FieldDeclaration || member instanceof TypeDeclaration)).toList()));
         return type.toString();
     }
 
@@ -280,11 +314,11 @@ public class ClassUtils {
      * Matches by name and erased parameter types. The source may name a type argument where reflection sees the erased
      * type variable; when no overload matches exactly, the name and the number of parameters decide.
      */
-    private static Set<MethodDeclaration> implementingMethods(TypeDeclaration<?> type, Class<?> iface) {
+    private static Set<MethodDeclaration> implementingMethods(List<MethodDeclaration> methods, Class<?> iface) {
         // by identity: two equal declarations are still two members
         Set<MethodDeclaration> result = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Method method : iface.getMethods()) {
-            List<MethodDeclaration> candidates = type.getMethods().stream()
+            List<MethodDeclaration> candidates = methods.stream()
                     .filter(MethodDeclaration::isPublic)
                     .filter(m -> m.getNameAsString().equals(method.getName()))
                     .filter(m -> m.getParameters().size() == method.getParameterCount())
@@ -304,23 +338,39 @@ public class ClassUtils {
         return name + "[]".repeat(parameter.getType().getArrayLevel() + (parameter.isVarArgs() ? 1 : 0));
     }
 
-    private static Optional<TypeDeclaration<?>> findType(String sourceCode, String simpleName) {
+    /** Empty when the source has no such type, cannot be parsed, or is too deeply nested for JavaParser. */
+    private static <T> Optional<T> withType(String sourceCode, String name, Function<TypeDeclaration<?>, T> action) {
+        try {
+            return findType(sourceCode, name).map(action);
+        } catch (StackOverflowError e) {
+            // JavaParser is recursive: a generated chain of thousands of calls, or as many strings put together with +
+            logger.debug("[Easy Extension] source of [{}] is nested too deeply to be parsed", name);
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<TypeDeclaration<?>> findType(String sourceCode, String name) {
         // a parser per call: JavaParser is not thread-safe, and the results are cached by the callers
         JavaParser parser = new JavaParser(new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
         ParseResult<CompilationUnit> result = parser.parse(sourceCode);
-        if (!result.isSuccessful() || result.getResult().isEmpty()) {
-            logger.debug("[Easy Extension] source of [{}] cannot be parsed: {}", simpleName, result.getProblems());
+        // only what the grammar does not allow has a cause. Everything else is right all the same: the code has been compiled,
+        // maybe by a newer Java version, and a nested class may be given without the class around it
+        if (result.getResult().isEmpty() || result.getProblems().stream().anyMatch(problem -> problem.getCause().isPresent())) {
+            logger.debug("[Easy Extension] source of [{}] cannot be parsed: {}", name, result.getProblems());
             return Optional.empty();
         }
         CompilationUnit unit = result.getResult().get();
-        if (simpleName == null) {
+        if (name == null) {
             return unit.getTypes().stream().filter(TypeDeclaration::isPublic).findFirst();
         }
+        List<TypeDeclaration<?>> types = new ArrayList<>();
+        String simpleName = name.substring(name.lastIndexOf('.') + 1);
         for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
             if (type.getNameAsString().equals(simpleName)) {
-                return Optional.of(type);
+                types.add(type);
             }
         }
-        return Optional.empty();
+        return types.stream().filter(type -> type.getFullyQualifiedName().filter(name::equals).isPresent()).findFirst()
+                .or(() -> types.stream().findFirst());
     }
 }

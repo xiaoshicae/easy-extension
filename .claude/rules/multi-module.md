@@ -107,7 +107,7 @@ done
 
 ### 跨模块改动 = 跨模块测试
 
-`stop-check.sh` 用 `mvn -pl <changed> -amd test`(also-make-dependents)自动跑下游模块测试。
+`stop-check.sh` 用 `mvn -pl <changed> -am -amd test` 自动跑下游模块测试(`-amd`),上游取自当前代码(`-am`)。
 
 举例:改 `easy-extension-core` 的接口 → 自动跑 4 个模块的测试,因为所有 starter 都依赖 core。
 

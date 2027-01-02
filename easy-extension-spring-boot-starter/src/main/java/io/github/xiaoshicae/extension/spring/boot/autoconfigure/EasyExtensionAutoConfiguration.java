@@ -32,6 +32,8 @@ public class EasyExtensionAutoConfiguration {
      * Declared with the raw type on purpose: Spring then matches injection points of any {@code ExtensionContext<X>}.
      * Not lazy, whatever {@code spring.main.lazy-initialization} says: the context is built in a callback that only
      * runs for singletons instantiated at startup.
+     * <p>Stays before the two beans that follow, because these callbacks run in the order of declaration: building the context
+     * creates the lazy implementations, and the other two fail the startup if something was refused until then.</p>
      */
     @Bean
     @Lazy(false)
@@ -65,8 +67,9 @@ public class EasyExtensionAutoConfiguration {
     @Bean
     @ConditionalOnProperty(name = "easy-extension.async-propagation", havingValue = "true")
     public ExtensionTaskDecorator extensionTaskDecorator(ExtensionContext<?> context) {
-        logger.info("[Easy Extension] async propagation is on: tasks run by Spring task executors use the business "
-                + "bound on the thread that submitted them");
+        logger.info("[Easy Extension] async propagation is on: tasks run by the executors that Spring Boot configures (@Async, "
+                + "applicationTaskExecutor) use the business bound on the thread that submitted them. An executor the application "
+                + "creates itself needs setTaskDecorator(new ExtensionTaskDecorator(context))");
         return new ExtensionTaskDecorator(context);
     }
 }

@@ -66,6 +66,11 @@ public final class AbilityDefinition<T> {
         if (abilityCodes == null) {
             throw new RegistrationException("ability codes should not be null");
         }
+        for (String abilityCode : abilityCodes) {
+            if (abilityCode == null || abilityCode.isBlank()) {
+                throw new RegistrationException("ability code should not be blank");
+            }
+        }
         return abilityCodes;
     }
 

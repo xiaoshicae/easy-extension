@@ -8,6 +8,7 @@ import io.github.xiaoshicae.extension.core.ExtensionContext;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAutoConfiguration;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.EasyExtensionWebAutoConfiguration;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.MatcherParamResolver;
+import io.github.xiaoshicae.extension.spring.boot.interfacefixture.InterfaceParamConfig;
 import io.github.xiaoshicae.extension.spring.boot.matcherfixture.explicit.ExplicitTypeConfig;
 import io.github.xiaoshicae.extension.spring.boot.matcherfixture.explicit.ExplicitTypeConfig.OrderParam;
 import io.github.xiaoshicae.extension.spring.boot.matcherfixture.explicit.ExplicitTypeConfig.Point;
@@ -192,6 +193,36 @@ public class MatcherParamResolverTypeTest {
                 RawType.class, LowerBoundOnly.class, NothingButNull.class, PrimaryOfTwo.class)) {
             assertEquals(List.of(), warnings(runner.withUserConfiguration(resolver), context -> { }), resolver.getSimpleName());
         }
+    }
+
+    static class Order {
+    }
+
+    record FinalOrder() {
+    }
+
+    @Configuration
+    static class OrderMayBeSubclassed {
+        @Bean
+        MatcherParamResolver<Order> resolver() {
+            return request -> new Order();
+        }
+    }
+
+    @Configuration
+    static class OrderIsFinal {
+        @Bean
+        MatcherParamResolver<FinalOrder> resolver() {
+            return request -> new FinalOrder();
+        }
+    }
+
+    @Test
+    public void testABusinessMayMatchOnAnInterface() {
+        WebApplicationContextRunner tenants = webRunner.withUserConfiguration(InterfaceParamConfig.class);
+        // what the resolver returns may be a subclass of Order that implements the interface
+        assertEquals(List.of(), warnings(tenants.withUserConfiguration(OrderMayBeSubclassed.class), context -> { }));
+        assertEquals(1, warnings(tenants.withUserConfiguration(OrderIsFinal.class), context -> { }).size());
     }
 
     private static String answer(AssertableWebApplicationContext spring, Function<ExtensionContext<Object>, String> point) {

@@ -43,4 +43,42 @@ public class MetadataJsonReaderTest {
             assertNull(reader.findByQualifiedName("x.C"));
         }
     }
+
+    private URL module(String name, String metadata) throws Exception {
+        Path file = dir.resolve(name).resolve("META-INF/easy-extension/metadata.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, metadata);
+        return dir.resolve(name).toUri().toURL();
+    }
+
+    @Test
+    public void testEveryModuleIsReadAndABrokenOneIsSkipped() throws Exception {
+        URL[] modules = {module("orders", "{\"classes\": [{\"qualifiedName\": \"x.Order\", \"sourceCode\": \"order\"}]}"),
+                module("broken", "{\"classes\": [{\"qualifiedName\": \"x.Broken\","), module("empty", "{}"),
+                module("pay", "{\"classes\": [{\"sourceCode\": \"no name\"}, {\"qualifiedName\": \"x.Pay\", \"sourceCode\": \"pay\"}]}")};
+        try (URLClassLoader loader = new URLClassLoader(modules, null)) {
+            MetadataJsonReader reader = new MetadataJsonReader();
+            reader.load(new PathMatchingResourcePatternResolver(loader));
+
+            assertEquals("order", reader.findByQualifiedName("x.Order").getSourceCode());
+            assertEquals("pay", reader.findByQualifiedName("x.Pay").getSourceCode());
+            assertEquals("x.Pay", reader.findByQualifiedName("x.Pay").getQualifiedName());
+            assertNull(reader.findByQualifiedName("x.Broken"));
+        }
+    }
+
+    /** An application may replace a class of a library by one of its own with the same name. */
+    @Test
+    public void testTheEntryOfTheClassThatIsLoadedCounts() throws Exception {
+        String entry = "{\"classes\": [null, {\"qualifiedName\": \"x.Vip\", \"sourceCode\": \"%s\"}]}";
+        URL[] modules = {module("application", entry.formatted("replaced")), module("library", entry.formatted("original"))};
+        try (URLClassLoader loader = new URLClassLoader(modules, null)) {
+            MetadataJsonReader reader = new MetadataJsonReader();
+            assertNull(reader.findByQualifiedName(null), "a local class has no such name");
+            reader.load(new PathMatchingResourcePatternResolver(loader));
+
+            assertEquals("replaced", reader.findByQualifiedName("x.Vip").getSourceCode());
+            assertNull(reader.findByQualifiedName(null));
+        }
+    }
 }

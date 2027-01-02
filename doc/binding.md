@@ -39,8 +39,8 @@
 声明 `MatcherParamResolver` Bean 之后,starter 注册一个全局的 `ExtensionSessionInterceptor`(`HandlerInterceptor`)。对每个到达 Spring MVC 的请求:
 
 1. **`preHandle`**:`MatcherParamResolver` 从请求里构造出匹配参数(例如读请求头),`context` 解析它并把结果绑定到处理线程。
-2. **控制器、`@ControllerAdvice`、视图渲染**都在这个绑定下运行,所以注入的扩展点读到的就是本请求的业务。
-3. **`afterCompletion`**:关闭绑定。如果处理方法返回了异步结果(`DeferredResult`、`Callable`),在 `afterConcurrentHandlingStarted` 就关闭;异步分发回来时会再次经过 `preHandle`,在新的线程上重新绑定。
+2. **控制器、`@ControllerAdvice`、视图渲染**都在这个绑定下运行,所以注入的扩展点读到的就是本请求的业务。例外是找到处理方法之前就失败的请求(405、415 等):拦截器还没有运行,处理它们的 `@ControllerAdvice` 里没有绑定。
+3. **`afterCompletion`**:关闭绑定。如果处理方法返回了异步结果(`DeferredResult`、`Callable`),在 `afterConcurrentHandlingStarted` 就关闭;异步分发回来时会再次经过 `preHandle`,在新的线程上绑定**同一个** `Resolution`,不再调用 resolver 和 `match`:一个请求从头到尾是同一个业务、同一组能力(5.3.0 起;之前会重新解析一次)。
 4. 一个兜底过滤器(`enable-session-auto-cleanup`,默认开启)在请求结束时清掉线程上残留的绑定,防止线程池复用时泄漏。
 
 **不在覆盖范围内**:Servlet 过滤器(包括 Spring Security 的过滤器链)、你自己开的线程、容器的错误页分发、CORS 预检请求(`OPTIONS`,它只声明请求头的名字,不带业务身份)。在这些地方用扩展点,请自己 `runWith`。
@@ -49,10 +49,11 @@
 
 ```
 INFO  [Easy Extension] HTTP binding is on: for Spring MVC requests matching [/**] (excluding [/health/**]), the MatcherParamResolver bean derives the param, ...
+INFO  [Easy Extension] context built: 2 extension points, 2 default implementations, 1 abilities, 2 businesses [biz.retail, biz.wholesale]
 DEBUG [Easy Extension] bound GET /api/order/checkout to thread [http-nio-8080-exec-1], business [biz.retail]; unbound when the request completes
 ```
 
-第二行需要 `logging.level.io.github.xiaoshicae.extension.spring.boot.autoconfigure.web=DEBUG`;每次解析的详情(解析链、被跳过的能力、耗时)在 `logging.level.io.github.xiaoshicae.extension.core.internal.Resolver=DEBUG`。没有声明 `MatcherParamResolver` 时,启动日志会说明"HTTP requests are not bound to a business"。
+第二行列出已注册的业务 code(5.3.0 起):缺了哪个,多半是它的包没有扫描到。第三行需要 `logging.level.io.github.xiaoshicae.extension.spring.boot.autoconfigure.web=DEBUG`;每次解析的详情(解析链、被跳过的能力、耗时)在 `logging.level.io.github.xiaoshicae.extension.core.internal.Resolver=DEBUG`。没有声明 `MatcherParamResolver` 时,启动日志会说明"HTTP requests are not bound to a business"。
 
 **resolver 返回什么、最少要写什么**:返回业务和能力做 `match` 用的那个类型 `T`。没有内置的默认 resolver(身份放在哪个请求头、哪个参数里只有你知道),但可以很短。身份只是一个业务码时,不需要自己的参数类型,`T` 直接是业务码,每个业务用一行 `match` 认领自己的码:
 
@@ -145,6 +146,8 @@ class WebConfig implements WebMvcConfigurer {
 }
 ```
 
+**应用继承了 `WebMvcConfigurationSupport` 时**,Spring MVC 不再理会任何 `WebMvcConfigurer` Bean,starter 注册的拦截器也就不生效,启动时会打 `WARN`。改为实现 `WebMvcConfigurer`;必须继承的话,把 `ExtensionSessionInterceptor` 声明为 Bean,并在那个类的 `addInterceptors` 里注册它。
+
 ## 4. 其他入口
 
 starter 只认识 Spring MVC。其他入口都是同一个模式:**从入口收到的数据构造 `param`,在真正执行业务的线程上 `runWith`。**
@@ -222,6 +225,7 @@ Spring 管理的线程池:设置 `easy-extension.async-propagation=true`,`@Async
 - **在提交的那一刻捕获**,不是在任务运行时。任务看到的是那一刻的快照,哪怕原来的请求已经结束。
 - 提交时线程上**没有绑定**,任务就原样运行(不绑定),之后用扩展点会得到 `NO_BINDING`。
 - 池线程上的绑定在任务结束时一定被清掉,不会漏给下一个任务。
+- **周期任务不要靠它。** 在请求里用 `TaskScheduler` 注册周期任务,`async-propagation` 会让它以后每次运行都沿用注册时的业务(启用虚拟线程时则没有绑定)。在任务里自己 `runWith`。
 - `CompletableFuture` 的后续阶段(`thenApplyAsync(fn, executor)`)通常由完成上一阶段的线程提交,捕获的是**那个线程**当时的绑定。链路较长时,用 `Resolution` 显式传递更清楚。
 
 ## 6. 出问题时怎么查
@@ -234,6 +238,10 @@ Spring 管理的线程池:设置 `easy-extension.async-propagation=true`,`@Async
 4. `context.isBound()` 能在可疑位置直接回答"这里有没有绑定";`context.current()` 可以直接打印(`Resolution[business=..., chain=[...]]`)。
 5. 打开 `Resolver` 和 web 包的 DEBUG 日志(第 3 节),看每个请求绑定了谁。
 6. 想知道"为什么选了这个实现":`context.current().explain(MyExtension.class)`。
+
+**某个业务没有生效**——先看启动日志 `context built: ...` 列出的业务 code。里面没有它时,多半是它的包不在扫描范围内(用 `@ExtensionScan` 加上);用 `@Bean` 方法声明的业务,有两种情况启动时看不出它带有 `@Business`:返回类型写成了接口,又是懒加载或带作用域的 Bean(返回类型要写具体的类);设置了 `spring.aop.proxy-target-class=false`,又有切面作用在它上面(改为由扫描注册)。
+
+**某个能力没有生效**——能力只有被命中的业务挂载了才会被问。挂载了、但 `match` 返回 false 的,在 `context.current().trace().skippedAbilities()` 里。挂载了却没有注册的能力会让启动失败,不会悄悄失效。
 
 `ResolutionException: no business matched: ...`(`NO_BUSINESS_MATCHED`)——绑定时没有业务匹配。异常信息会区分匹配参数是 `null`(多半是请求没带身份)还是所有 `match` 都返回了 false;已注册的业务 code 在 `Resolver` 的 DEBUG 日志里。严格模式的预期行为;放行未知业务设 `easy-extension.allow-unknown-business=true`,此时只走默认实现。
 

@@ -8,7 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,6 +58,55 @@ public class ClassUtilsTest {
     }
 
 
+    interface Sized {
+        int size();
+    }
+
+    interface Named extends Sized, Comparable<String> {
+        String name(int index, String suffix);
+    }
+
+    abstract static class Parent {
+    }
+
+    public abstract static class Converter extends Parent implements Function<String, Integer>, Sized {
+        protected final int base = 2;
+
+        @Override
+        public Integer apply(String text) {
+            Supplier<Integer> parsed = () -> Integer.valueOf(text, base);
+            return parsed.get();
+        }
+    }
+
+    static class Empty {
+    }
+
+    @Test
+    public void testDeclarationsLookLikeTheSource() {
+        assertEquals("""
+                public abstract class Converter extends Parent implements Function, Sized {
+                    protected final int base;
+
+                    public Integer apply(String %s) {}
+                }
+                """.formatted(nameOfTheFirstParameter(Converter.class, "apply")), ClassUtils.classInfoToString(Converter.class),
+                "without the bridge method and the body of the lambda");
+        assertEquals("""
+                interface Named extends Sized, Comparable {
+                    String name(int %s, String %s);
+                }
+                """.formatted(nameOfTheFirstParameter(Named.class, "name"), Named.class.getDeclaredMethods()[0].getParameters()[1].getName()),
+                ClassUtils.classInfoToString(Named.class));
+        assertEquals("class Empty {\n}\n", ClassUtils.classInfoToString(Empty.class));
+    }
+
+    /** As compiled: {@code arg0} without the {@code -parameters} option. */
+    private static String nameOfTheFirstParameter(Class<?> type, String method) {
+        return Arrays.stream(type.getDeclaredMethods()).filter(m -> m.getName().equals(method) && !m.isSynthetic())
+                .findFirst().orElseThrow().getParameters()[0].getName();
+    }
+
     @Test
     @SuppressWarnings("removal")
     public void testResolveClassWithAnn() throws Exception {
@@ -95,11 +148,8 @@ public class ClassUtilsTest {
     @Test
     @SuppressWarnings("removal")
     public void testGetClassAndCommentDeprecated() {
-        String classStr = ClassUtils.getClass(fileContent);
-        assertNotNull(classStr);
-        
-        String comment = ClassUtils.getClassComment(fileContent);
-        assertNotNull(comment);
+        assertEquals(ClassUtils.parseClassInfo(fileContent).getSourceCode(), ClassUtils.getClass(fileContent));
+        assertEquals(ClassUtils.parseClassInfo(fileContent).getComment(), ClassUtils.getClassComment(fileContent));
     }
 
     @Test
@@ -126,6 +176,34 @@ public class ClassUtilsTest {
         assertTrue(ClassUtils.parseClassInfo(source, "Nested").getComment().contains("nested"));
         assertTrue(ClassUtils.parseClassInfo(source, "Hidden").getComment().contains("hidden"));
         assertEquals("", ClassUtils.parseClassInfo(source, "Missing").getSourceCode());
+    }
+
+    @Test
+    public void testATypeMayBeNamedInFull() {
+        String source = """
+                package x;
+                class A { /** first */ class Same {} class B { /** second */ class Same {} } }
+                /** third */ class Same {}
+                """;
+        for (String[] expected : new String[][]{{"x.A.Same", "first"}, {"x.A.B.Same", "second"}, {"x.Same", "third"}, {"Same", "first"}}) {
+            assertTrue(ClassUtils.parseClassInfo(source, expected[0]).getComment().contains(expected[1]), expected[0]);
+        }
+        // metadata.json has the declaration only, without the file around it
+        assertTrue(ClassUtils.parseClassInfo("/** alone */ class Same { class Inner {} }", "x.A.Same").getComment().contains("alone"));
+    }
+
+    /** The code has been compiled, so it is right, whatever the parser thinks of it. */
+    @Test
+    public void testSourceOfAnyVersionIsShown() {
+        for (String[] method : new String[][]{
+                {"switch that yields a value", "int put(String s) { return switch (s) { case \"a\" -> { int x = 1; yield x * 2; } default -> 10; }; }", "yield x * 2;"},
+                {"unnamed variable of Java 22", "void put(String s) { try { s.length(); } catch (Exception _) { } }", "catch (Exception _)"}}) {
+            String source = "/** prices */ public class Impl implements Put<String>, Runnable { public " + method[1] + " public void run() { } }";
+            assertTrue(ClassUtils.parseClassInfo(source, "Impl").getComment().contains("prices"), method[0]);
+            String kept = ClassUtils.transformSourceCodeWithInterface(source, "Impl", Put.class);
+            assertTrue(kept.contains(method[2]) && !kept.contains("run()"), method[0] + ": " + kept);
+        }
+        assertEquals("", ClassUtils.parseClassInfo("public class Impl { int x( { } }").getSourceCode(), "no Java of any version");
     }
 
     interface Generic<T> {
@@ -159,6 +237,111 @@ public class ClassUtilsTest {
         assertFalse(kept.contains("other"), kept);
         assertFalse(kept.contains("Other"), kept);
         assertFalse(kept.contains("field"), kept);
+    }
+
+    interface Put<T> {
+        void put(T value);
+    }
+
+    @Test
+    public void testWhatDoesNotBelongToTheInterfaceIsLeftOut() {
+        String kept = ClassUtils.transformSourceCodeWithInterface("""
+                public class Impl implements PutOfStrings {
+                    public void put(String value) {}
+                    public void put(String key, String value) {}
+                    void put(Integer value) {}
+                    enum Helper { ONE }
+                }
+                """, Put.class);
+        assertFalse(kept.contains("Helper"), kept);
+        assertTrue(kept.contains("implements PutOfStrings"), "the interface may be inherited from this one: " + kept);
+        assertTrue(kept.contains("void put(String value)"), kept);
+        assertFalse(kept.contains("String key"), kept);
+        assertFalse(kept.contains("Integer"), "not public, so no implementation: " + kept);
+        assertEquals("", ClassUtils.transformSourceCodeWithInterface("no java", Put.class));
+    }
+
+    /** The parser does not count them to the class if there is an empty line, or to the method if there is another comment. */
+    @Test
+    public void testCommentsStayWithWhatTheyDescribe() {
+        String source = """
+                package x;
+
+                /** Who pays, and how much. */
+
+                // reviewed in 2026
+                public class Impl implements Put<String>, Runnable {
+                    // ---- the price
+
+                    /** Rounded. */
+                    // to cents
+                    public void put(String value) { }
+
+                    /** Nightly. */
+                    public void run() { }
+                }
+                """;
+        Map<Class<?>, String> kept = ClassUtils.transformSourceCodeWithInterfaces(source, "x.Impl", List.of(Put.class, Runnable.class, Put.class, Object.class));
+        assertEquals("""
+                /**
+                 * Who pays, and how much.
+                 */
+                // reviewed in 2026
+                public class Impl implements Put<String> {
+
+                    // ---- the price
+                    /**
+                     * Rounded.
+                     */
+                    // to cents
+                    public void put(String value) {
+                    }
+                }""", kept.get(Put.class));
+        String runnable = kept.get(Runnable.class);
+        assertTrue(runnable.contains("Who pays") && runnable.contains("class Impl implements Runnable {") && runnable.contains("Nightly."), runnable);
+        assertFalse(runnable.contains("put("), runnable);
+        assertTrue(kept.get(Object.class).contains("implements Put<String>, Runnable"), "not named, so one of them may extend it: " + kept.get(Object.class));
+    }
+
+    enum Size {
+        SMALL, LARGE
+    }
+
+    /** E.g. {@code $VALUES} of an enum. */
+    @Test
+    public void testWhatTheCompilerAddsIsNotShown() {
+        assertFalse(ClassUtils.classInfoToString(Size.class).contains("$"), ClassUtils.classInfoToString(Size.class));
+    }
+
+    @Test
+    public void testATypeWithNothingButMethods() {
+        assertEquals("""
+                interface Put {
+                    void put(Object arg0);
+                }
+                """, ClassUtils.classInfoToString(Put.class));
+    }
+
+    static class Annotated {
+        @Value("1")
+        int field;
+
+        @Value("2")
+        void method() {
+        }
+    }
+
+    @Test
+    public void testAnnotationsAreShown() {
+        assertEquals("""
+                class Annotated {
+                    @Value("1")
+                    int field;
+
+                    @Value("2")
+                    void method() {}
+                }
+                """, ClassUtils.classInfoToString(Annotated.class));
     }
 
     private String fileContent = """

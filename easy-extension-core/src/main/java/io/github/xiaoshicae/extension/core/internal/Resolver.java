@@ -80,8 +80,10 @@ final class Resolver<T> {
             codes.add(business.code());
         }
         if (codes != null) {
-            throw new ResolutionException(Reason.MULTIPLE_BUSINESSES_MATCHED,
-                    String.format("multiple business found, matched business codes: [%s]", String.join(", ", codes)));
+            throw new ResolutionException(Reason.MULTIPLE_BUSINESSES_MATCHED, String.format(
+                    "multiple business found, matched business codes: [%s]; only one may match a request: narrow their match methods. "
+                            + "If the param can already carry a business code, compare it first and work the business out only when it is empty",
+                    String.join(", ", codes)));
         }
         return selected != null ? selected : noBusiness(param);
     }

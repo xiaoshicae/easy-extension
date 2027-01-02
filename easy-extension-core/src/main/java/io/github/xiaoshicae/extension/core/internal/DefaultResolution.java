@@ -71,8 +71,10 @@ final class DefaultResolution<T> implements Resolution {
                 selected = candidate;
             }
         }
+        // positions count the abilities that do not take part, too
+        int afterTheChain = chain.size() + trace.skippedAbilities().size();
         ExtensionExplanation.Candidate fallbackCandidate = new ExtensionExplanation.Candidate(fallback.userClass().getName(),
-                chain.size(), ResolveTrace.EntryType.DEFAULT, fallback.userClass(), true);
+                afterTheChain, ResolveTrace.EntryType.DEFAULT, fallback.userClass(), true);
         candidates.add(fallbackCandidate);
         if (selected == null) {
             selected = fallbackCandidate;

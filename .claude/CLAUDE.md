@@ -115,10 +115,10 @@ git config core.hooksPath .githooks
 
 - 改 `core` 的 API 后,**先** `mvn install -pl easy-extension-core -DskipTests`,把新版本装到本地 .m2,下游模块编译才看得到。
 - 模块级编译: `mvn -pl <module> -am compile -DskipTests -Dgpg.skip=true`
-- 跨模块测试: `mvn -pl <module> -amd test`(`-amd` = also-make-dependents,跑下游测试)
+- 跨模块测试: `mvn -pl <module> -am -amd test`(`-amd` = also-make-dependents,跑下游测试;`-am` 让上游取自当前代码,而不是 `~/.m2` 里已发布的同版本 jar)
 - 本地开发跳过 GPG: `-Dgpg.skip=true`(发布不允许)
 
-`stop-check.sh` 在每轮响应结束自动跑改动模块的 `test-compile` + `-amd test`,失败会让 Claude 继续修。
+`stop-check.sh` 在每轮响应结束自动跑改动模块的 `test-compile` + `-am -amd test`,失败会让 Claude 继续修。
 
 ---
 
@@ -140,7 +140,7 @@ git config core.hooksPath .githooks
 │   ├── pre-bash-guard.sh    PreToolUse(Bash) — 拦危险命令
 │   ├── post-edit.sh         PostToolUse — Java 模块编译 + 风格扫描 + 前端 prettier
 │   ├── session-start.sh     SessionStart — 提示 hooksPath / 保护分支
-│   └── stop-check.sh        Stop — 跨模块 test-compile + test -amd
+│   └── stop-check.sh        Stop — 跨模块 test-compile + test -am -amd
 ├── skills/
 │   ├── commit/SKILL.md      /commit
 │   ├── push/SKILL.md        /push

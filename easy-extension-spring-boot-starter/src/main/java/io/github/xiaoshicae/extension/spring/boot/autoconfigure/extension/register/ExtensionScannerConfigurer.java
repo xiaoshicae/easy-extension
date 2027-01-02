@@ -1,7 +1,10 @@
 package io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register;
 
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.extension.register.scanner.ExtensionComponentScanner;
+import org.springframework.beans.factory.aot.BeanFactoryInitializationAotContribution;
+import org.springframework.beans.factory.aot.BeanFactoryInitializationAotProcessor;
 import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
@@ -22,7 +25,8 @@ import java.util.Set;
  * Scans the registered packages. There is exactly one of these per context; {@link #registerScanPackages} adds packages to it
  * from wherever they come (auto-configuration packages, {@code @ExtensionScan}).
  */
-public class ExtensionScannerConfigurer implements BeanDefinitionRegistryPostProcessor, ApplicationContextAware, Ordered {
+public class ExtensionScannerConfigurer
+        implements BeanDefinitionRegistryPostProcessor, BeanFactoryInitializationAotProcessor, ApplicationContextAware, Ordered {
     static final String BEAN_NAME = ExtensionScannerConfigurer.class.getName();
 
     private String scanPackages;
@@ -56,7 +60,18 @@ public class ExtensionScannerConfigurer implements BeanDefinitionRegistryPostPro
         // otherwise @Profile and @Conditional... on scanned classes see system properties only, not the application's configuration
         scanner.setEnvironment(applicationContext.getEnvironment());
         scanner.setResourceLoader(applicationContext);
-        scanner.scan(StringUtils.tokenizeToStringArray(scanPackages, ConfigurableApplicationContext.CONFIG_LOCATION_DELIMITERS));
+        // placeholders first: the value of one may be a list
+        String packages = applicationContext.getEnvironment().resolvePlaceholders(scanPackages);
+        scanner.scan(StringUtils.tokenizeToStringArray(packages, ConfigurableApplicationContext.CONFIG_LOCATION_DELIMITERS));
+    }
+
+    /**
+     * Nothing to generate: what the scan found is among the generated bean definitions already. Implementing this keeps the
+     * scan itself out of them. It would run again when the application starts, and every configuration class with it.
+     */
+    @Override
+    public BeanFactoryInitializationAotContribution processAheadOfTime(ConfigurableListableBeanFactory beanFactory) {
+        return null;
     }
 
     /**

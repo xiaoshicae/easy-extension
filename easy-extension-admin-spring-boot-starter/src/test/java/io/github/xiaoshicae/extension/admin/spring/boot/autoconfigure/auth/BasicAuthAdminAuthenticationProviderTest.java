@@ -85,6 +85,22 @@ class BasicAuthAdminAuthenticationProviderTest {
     }
 
     @Test
+    void usernameContainingColonIsSupported() {
+        var p = new BasicAuthAdminAuthenticationProvider("corp:ops", "s3cr3t", "Admin");
+        assertTrue(p.authenticate(requestWithHeader(basic("corp:ops", "s3cr3t"))));
+        assertFalse(p.authenticate(requestWithHeader(basic("corp", "s3cr3t"))));
+        assertFalse(p.authenticate(requestWithHeader(basic("ops", "s3cr3t"))));
+    }
+
+    @Test
+    void credentialsAreReadAsUtf8() {
+        var p = new BasicAuthAdminAuthenticationProvider("运维", "pässword", "Admin");
+        assertTrue(p.authenticate(requestWithHeader(basic("运维", "pässword"))));
+        String latin1 = Base64.getEncoder().encodeToString("ops:pässword".getBytes(StandardCharsets.ISO_8859_1));
+        assertFalse(new BasicAuthAdminAuthenticationProvider("ops", "pässword", "Admin").authenticate(requestWithHeader("Basic " + latin1)));
+    }
+
+    @Test
     void challengeIncludesRealm() {
         var p = new BasicAuthAdminAuthenticationProvider("admin", "s3cr3t", "My Realm");
         assertEquals("Basic realm=\"My Realm\"", p.getChallenge());

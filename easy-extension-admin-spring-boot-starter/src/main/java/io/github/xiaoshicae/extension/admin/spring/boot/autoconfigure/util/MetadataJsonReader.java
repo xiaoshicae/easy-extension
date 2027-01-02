@@ -57,7 +57,7 @@ public class MetadataJsonReader {
      * @return the metadata, or {@code null} if there is none for the class
      */
     public MetadataEntry findByQualifiedName(String qualifiedName) {
-        return entries.get(qualifiedName);
+        return qualifiedName == null ? null : entries.get(qualifiedName);
     }
 
     private static void read(Resource resource, Map<String, MetadataEntry> target) {
@@ -67,8 +67,9 @@ public class MetadataJsonReader {
                 return;
             }
             for (ClassNode node : file.classes()) {
-                if (node.qualifiedName() != null) {
-                    target.put(node.qualifiedName(), new MetadataEntry(node.qualifiedName(),
+                if (node != null && node.qualifiedName() != null) {
+                    // of two classes with the same name, the first one on the classpath is the one that is loaded
+                    target.putIfAbsent(node.qualifiedName(), new MetadataEntry(node.qualifiedName(),
                             node.sourceCode() == null ? "" : node.sourceCode(), node.javadoc() == null ? "" : node.javadoc()));
                 }
             }

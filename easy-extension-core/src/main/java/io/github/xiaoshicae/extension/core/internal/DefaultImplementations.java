@@ -71,8 +71,12 @@ record DefaultImplementations(Map<Class<?>, Provider> byPoint, List<DefaultImple
     private static void put(Map<Class<?>, Provider> target, Class<?> point, Provider entry) {
         Provider previous = target.putIfAbsent(point, entry);
         if (previous != null) {
-            throw new RegistrationException(String.format("extension point [%s] has more than one default implementation: [%s] and [%s]",
-                    point.getName(), previous.userClass().getName(), entry.userClass().getName()));
+            String one = previous.userClass().getName();
+            String other = entry.userClass().getName();
+            throw new RegistrationException(String.format("extension point [%s] has more than one default implementation: ", point.getName())
+                    + (one.equals(other)
+                    ? String.format("[%s] is registered twice, e.g. scanned and declared as a bean", one)
+                    : String.format("[%s] and [%s]", one, other)));
         }
     }
 
