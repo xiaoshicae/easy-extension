@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.3.0 (unreleased)
+## 5.3.0 (2027-01-02)
 
 **Before upgrading:**
 - **BREAKING CHANGE: an extension point has to be injected with `@ExtensionInject`.** Otherwise the startup fails, for a single `X` as well as for a `List<X>`, `Set<X>`, `Collection<X>` or `X[]`: with `@Autowired` or `@Resource`, as a plain parameter of a constructor or a `@Bean` method, and in a bean that is autowired by type. Inject it as an `@ExtensionInject X` or `@ExtensionInject List<X>`. What may stay as it is, is listed under Changed.
