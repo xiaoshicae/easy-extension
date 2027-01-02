@@ -7,16 +7,18 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.config.BeanDefinitionHolder;
 import org.springframework.beans.factory.config.DependencyDescriptor;
+import org.springframework.beans.factory.support.AutowireCandidateResolver;
 import org.springframework.context.annotation.ContextAnnotationAutowireCandidateResolver;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
 
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * Makes {@code @ExtensionInject} work on every injection point Spring autowires (constructor and method
@@ -25,43 +27,113 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>
  * Without this, a {@code List<X>} parameter would be autowired by Spring as <em>every</em> bean implementing
  * {@code X}, instead of the session-aware all-matched proxy. Only {@code X} and {@code List<X>} of a registered
- * extension point are answered here, with the same proxy beans the field injection uses. An extension point that was not
- * scanned is an error, as it is for fields: Spring would inject an implementation, or all of them, whatever the business
- * is. A parameter of any other type (a {@code Set<X>}, a type that is no extension point, ...) is left to Spring's regular
- * autowiring, with a warning.
+ * extension point are answered here, with the same proxy beans the field injection uses. Anything else is an error, as it is
+ * for fields: Spring would inject an implementation, or all of them, whatever the business is.
  * </p>
  * <p>
- * It also makes an extension point with type parameters behave like any other when it is autowired without the annotation:
- * see {@link #checkGenericTypeMatch}.
+ * For the same reason an extension point that is injected without the annotation is an error, see {@link #checkAnnotated}.
  * </p>
  */
 class ExtensionInjectAutowireCandidateResolver extends ContextAnnotationAutowireCandidateResolver {
     private static final Logger logger = LoggerFactory.getLogger(ExtensionInjectAutowireCandidateResolver.class);
+    private final AutowireCandidateResolver replaced;
+    private volatile BeanCreationException refused;
 
-    /** A parameter is resolved for every new instance of the bean, e.g. of a prototype: warn once. */
-    private final Set<MethodParameter> ignored = ConcurrentHashMap.newKeySet();
+    /**
+     * @param replaced the resolver that this one takes the place of; it still decides what is injected lazily
+     */
+    ExtensionInjectAutowireCandidateResolver(AutowireCandidateResolver replaced) {
+        this.replaced = replaced;
+    }
+
+    @Override
+    protected boolean isLazy(DependencyDescriptor descriptor) {
+        return replaced.getLazyResolutionProxyClass(descriptor, null) != null;
+    }
 
     @Override
     public Object getLazyResolutionProxyIfNecessary(DependencyDescriptor descriptor, String beanName) {
-        if (descriptor.getAnnotation(ExtensionInject.class) != null) {
-            ExtensionInjectTarget target = ExtensionInjectTarget.of(descriptor.getResolvableType());
-            Object proxy = target == null ? null : target.findProxy(getBeanFactory());
-            if (proxy != null) {
-                return proxy;
-            }
-            if (target != null && target.isExtensionPoint()) {
-                throw new BeanCreationException(target.notScannedMessage());
-            }
-            warnIgnored(descriptor, beanName);
+        if (descriptor.getAnnotation(ExtensionInject.class) == null) {
+            checkAnnotated(descriptor);
+            return super.getLazyResolutionProxyIfNecessary(descriptor, beanName);
         }
-        return super.getLazyResolutionProxyIfNecessary(descriptor, beanName);
+        ExtensionInjectTarget target = ExtensionInjectTarget.of(descriptor.getResolvableType());
+        Object proxy = target == null ? null : target.findProxy(getBeanFactory());
+        if (proxy == null) {
+            throw target != null && target.isExtensionPoint() ? new BeanCreationException(target.notScannedMessage())
+                    : refusal(descriptor, ExtensionInjectTarget.unsupportedMessage(descriptor.getResolvableType()));
+        }
+        return proxy;
     }
 
     /**
-     * For {@code Price<Order>} Spring prefers a bean that declares exactly that to the proxy, which does not know the type
-     * argument: if only one business implements {@code Price<Order>}, that business would answer for all others. The proxy
-     * matches whatever the type argument is, and being primary it is then the one that is injected. Another implementation
-     * still gets what Spring prefers: it builds on that bean, and the proxy could lead back to itself.
+     * There is one way to inject an extension point, whether it is one or a list. Without the annotation one would usually be the
+     * proxy as well, because that is primary, but a list would have the beans of all businesses, and nothing would tell the
+     * difference. A {@code Map<String, X>} or an {@code ObjectProvider<X>} is something else: it asks the container for its beans.
+     */
+    private void checkAnnotated(DependencyDescriptor descriptor) {
+        ExtensionInjectTarget target = ExtensionInjectTarget.ofPlain(descriptor);
+        if (target.isExtensionPoint() && target.isScanned(getBeanFactory()) && !namesTheBean(descriptor, target.all())
+                && !fillsAnnotatedField(descriptor.getMethodParameter(), target)) {
+            throw refusal(descriptor, target.notAnnotatedMessage());
+        }
+    }
+
+    /**
+     * Not everybody who creates a bean passes the error on. Spring takes another constructor if the class has one, and Hibernate
+     * creates an entity listener by itself, without what it injects. The application must not start like that, see
+     * {@link #failIfRefused}, and after the startup the log is the only place that tells.
+     */
+    private BeanCreationException refusal(DependencyDescriptor descriptor, String reason) {
+        BeanCreationException refusal = new BeanCreationException(descriptor + " of ["
+                + descriptor.getMember().getDeclaringClass().getName() + "]: " + reason);
+        logger.error("[Easy Extension] {}", refusal.getMessage());
+        refused = refusal;
+        return refusal;
+    }
+
+    void failIfRefused() {
+        if (refused != null) {
+            throw refused;
+        }
+    }
+
+    /** Whether the application says which bean it wants: with a qualifier, with an expression, or with the name of a list that is a bean. */
+    private boolean namesTheBean(DependencyDescriptor descriptor, boolean list) {
+        String name = descriptor.getDependencyName();
+        return hasQualifier(descriptor) || hasComposedQualifier(descriptor) || getSuggestedValue(descriptor) != null || list && name != null
+                && getBeanFactory().containsBean(name) && getBeanFactory().isTypeMatch(name, descriptor.getResolvableType());
+    }
+
+    /**
+     * Spring also follows an annotation that is annotated with a qualifier and its value, but {@link #hasQualifier} does not tell.
+     * Like there, the annotations of a {@code @Bean} method do not count: they are about the bean that it creates.
+     */
+    private boolean hasComposedQualifier(DependencyDescriptor descriptor) {
+        MethodParameter parameter = descriptor.getMethodParameter();
+        boolean setter = parameter != null && (parameter.getMethod() == null || parameter.getMethod().getReturnType() == void.class);
+        return Stream.concat(Arrays.stream(descriptor.getAnnotations()), setter ? Arrays.stream(parameter.getMethodAnnotations()) : Stream.empty())
+                .flatMap(annotation -> Arrays.stream(annotation.annotationType().getAnnotations()))
+                .anyMatch(annotation -> isQualifier(annotation.annotationType()));
+    }
+
+    /**
+     * Lombok leaves the annotation on the field, unless it is told to copy it to the constructor, and a subclass may pass the value
+     * on to the constructor of its superclass. The field gets the proxy anyway.
+     */
+    private static boolean fillsAnnotatedField(MethodParameter parameter, ExtensionInjectTarget target) {
+        return parameter != null && parameter.getConstructor() != null
+                && Stream.<Class<?>>iterate(parameter.getDeclaringClass(), Objects::nonNull, Class::getSuperclass)
+                .flatMap(type -> Arrays.stream(type.getDeclaredFields())).filter(field -> field.isAnnotationPresent(ExtensionInject.class))
+                .anyMatch(field -> target.equals(ExtensionInjectTarget.of(ResolvableType.forField(field, parameter.getDeclaringClass()))));
+    }
+
+    /**
+     * For an {@code ObjectProvider<Price<Order>>}, an {@code Optional} of it, or the {@code T} of a generic superclass Spring
+     * prefers a bean that declares exactly that to the proxy, which does not know the type argument: if only one business
+     * implements {@code Price<Order>}, that business would answer for all others. The proxy matches whatever the type argument
+     * is, and being primary it is then the one that is injected. Another implementation still gets what Spring prefers: it
+     * builds on that bean, and the proxy could lead back to itself.
      */
     @Override
     protected boolean checkGenericTypeMatch(BeanDefinitionHolder holder, DependencyDescriptor descriptor) {
@@ -102,14 +174,5 @@ class ExtensionInjectAutowireCandidateResolver extends ContextAnnotationAutowire
 
     private static boolean isMultiple(ResolvableType type) {
         return type.isArray() || Collection.class.isAssignableFrom(type.toClass()) || Map.class.isAssignableFrom(type.toClass());
-    }
-
-    private void warnIgnored(DependencyDescriptor descriptor, String beanName) {
-        MethodParameter parameter = descriptor.getMethodParameter(); // null for a field, which is an error of its own
-        if (parameter != null && ignored.add(parameter)) {
-            logger.warn("[Easy Extension] bean [{}], parameter {} of {}: the annotation is ignored and Spring injects the beans of the "
-                            + "type, whatever the business is; this will fail the startup in 6.0. {}", beanName, parameter.getParameterIndex(),
-                    parameter.getExecutable(), ExtensionInjectTarget.unsupportedMessage(descriptor.getResolvableType()));
-        }
     }
 }

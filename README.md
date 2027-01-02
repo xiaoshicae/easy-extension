@@ -118,6 +118,8 @@ public class OrderController {
 
 `@ExtensionInject` 可以放在字段、构造器参数、方法参数上。注入 `List<X>` 得到所有生效的实现,按优先级排列,**最后一个总是默认实现**。
 
+**注入扩展点一律用 `@ExtensionInject`**,单个和 `List<X>` 都一样。用 `@Autowired` 或不加注解的构造器参数来注入,启动会失败(5.3.0 起):那样 `List<X>` 得到的是所有业务的 Bean,和当前业务无关。需要某一个 Bean 时,按它的类注入或加 `@Qualifier`;需要全部 Bean 时,注入 `Map<String, X>`,其中也包括框架自己的代理。
+
 用 Lombok 的 `@RequiredArgsConstructor` 时,在 `lombok.config` 里加一行 `lombok.copyableAnnotations += io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject`,让构造器参数也带上字段的注解。不加的话,`List<X>` 字段在 JDK 26 及以上会有警告。Lombok 会把注解同样复制到 getter 上,而 `@ExtensionInject` 不能放在方法上,所以有这种字段的类不能再用 `@Getter`、`@Data` 或 `@Value`,否则编译报错。
 
 到这里已经能用了,下面的内容按需再看。

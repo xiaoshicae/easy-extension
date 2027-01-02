@@ -9,6 +9,7 @@ import io.github.xiaoshicae.extension.core.interfaces.Matcher;
 import io.github.xiaoshicae.extension.spring.boot.aotfixture.hidden.Sealing;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject;
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.web.MatcherParamResolver;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -114,9 +115,9 @@ public class ProcessedApplication {
         private final Price<String> price;
         private final Sealing sealing;
 
-        Endpoint(@ExtensionInject List<Greeting> all, Price<String> price, Sealing sealing) {
+        Endpoint(@ExtensionInject List<Greeting> all, @ExtensionInject ObjectProvider<Price<String>> price, Sealing sealing) {
             this.all = all;
-            this.price = price;
+            this.price = price.getObject();
             this.sealing = sealing;
         }
 

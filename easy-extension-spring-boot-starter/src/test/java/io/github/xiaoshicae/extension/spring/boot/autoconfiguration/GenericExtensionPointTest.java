@@ -5,7 +5,6 @@ import io.github.xiaoshicae.extension.spring.boot.autoconfigure.EasyExtensionAut
 import io.github.xiaoshicae.extension.spring.boot.autoconfigure.annotation.ExtensionInject;
 import io.github.xiaoshicae.extension.spring.boot.genericfixture.GenericConfig;
 import io.github.xiaoshicae.extension.spring.boot.genericfixture.GenericConfig.*;
-import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,16 +35,11 @@ public class GenericExtensionPointTest {
     /** Every way to ask for one {@code Price<Order>}. */
     static class Consumer {
         final Map<String, Price<Order>> injected = new LinkedHashMap<>();
-        @Autowired
-        private Price<Order> plainField;
         @ExtensionInject
         private Price<Order> annotatedField;
-        @Resource
-        private Price<Order> resource;
 
-        Consumer(Price<Order> plain, Optional<Price<Order>> optional, ObjectProvider<Price<Order>> provider, @ExtensionInject Price<Order> annotated,
+        Consumer(Optional<Price<Order>> optional, ObjectProvider<Price<Order>> provider, @ExtensionInject Price<Order> annotated,
                  @ExtensionInject Optional<Price<Order>> annotatedOptional, @ExtensionInject ObjectProvider<Price<Order>> annotatedProvider) {
-            injected.put("plain", plain);
             injected.put("optional", optional.orElseThrow());
             injected.put("provider", provider.getObject());
             injected.put("unique", provider.getIfUnique());
@@ -55,9 +49,7 @@ public class GenericExtensionPointTest {
         }
 
         Map<String, Price<Order>> all() {
-            injected.put("plain field", plainField);
             injected.put("annotated field", annotatedField);
-            injected.put("resource", resource);
             return injected;
         }
     }
@@ -80,55 +72,92 @@ public class GenericExtensionPointTest {
         return ((ExtensionContext<String>) spring.getBean(ExtensionContext.class)).callWith(code, () -> price.price(new Order(1)));
     }
 
+    static class PlainConsumer {
+        PlainConsumer(Price<Order> price) {
+        }
+    }
+
+    static class PlainListConsumer {
+        PlainListConsumer(List<Price<Order>> prices) {
+        }
+    }
+
+    static class PlainArrayConsumer {
+        PlainArrayConsumer(Price<Order>[] prices) {
+        }
+    }
+
+    @Test
+    public void testItHasToBeAnnotatedLikeAnyOther() {
+        for (Class<?> consumer : List.of(PlainConsumer.class, PlainListConsumer.class, PlainArrayConsumer.class)) {
+            runner.withUserConfiguration(consumer).run(spring -> {
+                Throwable failure = spring.getStartupFailure();
+                assertNotNull(failure, consumer.getSimpleName());
+                assertTrue(failure.getMessage().contains("constructor parameter 0 of [" + consumer.getName() + "]: inject the extension point ["
+                        + Price.class.getName() + "] with @ExtensionInject."), failure.getMessage());
+            });
+        }
+    }
+
+    static class OtherType {
+        @ExtensionInject
+        Price<String> price;
+    }
+
+    /** {@code Price} is one extension point: the business of the request answers, and whoever implements a {@code Price<Order>} cannot take a text. */
+    @Test
+    public void testTheTypeArgumentIsNotPartOfTheExtensionPoint() {
+        runner.withUserConfiguration(OtherType.class).run(spring -> {
+            Price<String> price = spring.getBean(OtherType.class).price;
+            @SuppressWarnings("unchecked") ExtensionContext<String> context = spring.getBean(ExtensionContext.class);
+            assertEquals("default price", context.callWith("fresh", () -> price.price("text")));
+            ClassCastException e = assertThrows(ClassCastException.class, () -> context.callWith("retail", () -> price.price("text")));
+            assertTrue(e.getMessage().startsWith("class java.lang.String cannot be cast to class " + Order.class.getName()), e.getMessage());
+        });
+    }
+
     /** Every way to ask for all of them, and for a certain one. */
     static class BeanConsumer {
         final Map<String, Collection<Price<Order>>> injected = new LinkedHashMap<>();
         private final Price<Order> qualified;
-        @Autowired
-        private List<Price<Order>> field;
 
-        BeanConsumer(List<Price<Order>> list, Map<String, Price<Order>> map, Price<Order>[] array, Optional<List<Price<Order>>> optional,
-                     ObjectProvider<List<Price<Order>>> provider, ObjectProvider<Price<Order>> stream,
-                     @Qualifier("genericConfig.RetailBusiness") Price<Order> qualified) {
-            injected.put("list", list);
+        BeanConsumer(Map<String, Price<Order>> map, Optional<List<Price<Order>>> optional, ObjectProvider<List<Price<Order>>> provider,
+                     ObjectProvider<Price<Order>> stream, @Qualifier("genericConfig.RetailBusiness") Price<Order> qualified) {
             injected.put("map", map.values());
-            injected.put("array", List.of(array));
             injected.put("optional", optional.orElseThrow());
             injected.put("provider", provider.getObject());
             injected.put("stream", stream.stream().toList());
             injected.put("ordered stream", stream.orderedStream().toList());
             this.qualified = qualified;
         }
-
-        Map<String, Collection<Price<Order>>> all() {
-            injected.put("field", field);
-            return injected;
-        }
     }
 
     /** An implementation that builds on another one. */
     static class RoundedPrice implements Price<Order> {
-        final Price<Order> constructor;
-        @Autowired
-        Price<Order> field;
+        final Price<Order> other;
         @ExtensionInject
         Price<Order> annotated;
 
-        RoundedPrice(Price<Order> constructor) {
-            this.constructor = constructor;
+        @Autowired
+        RoundedPrice(ObjectProvider<Price<Order>> other) {
+            this(other.getObject());
+        }
+
+        RoundedPrice(Price<Order> other) {
+            this.other = other;
         }
 
         @Override
         public String price(Order order) {
-            return "rounded " + constructor.price(order);
+            return "rounded " + other.price(order);
         }
     }
 
     @Configuration
     static class RoundedByMethod {
         @Bean
-        RoundedPrice rounded(Price<Order> retail) {
-            return new RoundedPrice(retail);
+        RoundedPrice rounded(Optional<Price<Order>> retail) {
+            return new RoundedPrice(retail.orElseThrow());
         }
     }
 
@@ -139,8 +168,7 @@ public class GenericExtensionPointTest {
             runner.withUserConfiguration(declaration).run(spring -> {
                 assertNull(spring.getStartupFailure(), declaration.getSimpleName());
                 RoundedPrice rounded = spring.getBean(RoundedPrice.class);
-                assertSame(spring.getBean(RetailBusiness.class), rounded.constructor);
-                assertSame(spring.getBean(RetailBusiness.class), rounded.field);
+                assertSame(spring.getBean(RetailBusiness.class), rounded.other);
                 assertEquals("default price", price(spring, "fresh", rounded.annotated));
             });
         }
@@ -192,7 +220,7 @@ public class GenericExtensionPointTest {
             assertNull(spring.getStartupFailure());
             BeanConsumer consumer = spring.getBean(BeanConsumer.class);
             RetailBusiness retail = spring.getBean(RetailBusiness.class);
-            consumer.all().forEach((how, beans) -> assertEquals(List.of(retail), List.copyOf(beans), how));
+            consumer.injected.forEach((how, beans) -> assertEquals(List.of(retail), List.copyOf(beans), how));
             assertSame(retail, consumer.qualified);
         });
     }

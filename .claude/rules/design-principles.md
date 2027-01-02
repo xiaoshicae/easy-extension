@@ -35,14 +35,17 @@
 
 ### 2. 两种注入回答两个不同的问题
 
-| 写法 | 回答的问题 | `List<X>` 得到什么 |
+| 写法 | 回答的问题 | 得到什么 |
 |---|---|---|
-| `@ExtensionInject` | 这次请求谁生效 | 当前请求生效的实现,按顺序,默认实现在最后 |
-| `@Autowired` / 构造器注入 | 容器里有哪些 Bean | 所有实现类的 Bean,**还包括框架自己的代理** |
+| `@ExtensionInject` 的 `X`、`List<X>` | 这次请求谁生效 | 当前请求生效的实现;`List` 按顺序,默认实现在最后 |
+| 普通注入:按类、`@Qualifier`、`Map<String, X>` | 容器里有哪些 Bean | 指定的 Bean;`Map` 里是所有实现类的 Bean,**还包括框架自己的代理** |
 
-- `@ExtensionInject` 从 1.0 起就是这个语义。不要用普通注入代替它,也不要改变普通 `List<X>` 的含义。
-- 普通注入单个 `X` 拿到的也是代理(`@Primary`),这是给构造器注入的便利。
-- starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。其他类型写在字段上启动报错(`ExtensionInjectAnnotationBeanPostProcessor`);写在参数上会忽略注解、交还给 Spring,并打 `WARN`(`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`)。`Optional<X>`、`ObjectProvider<X>` 参数除外,里面就是 `X` 的代理。
+- `@ExtensionInject` 从 1.0 起就是这个语义。不要用普通注入代替它,也不要让普通的 `List<X>` 悄悄变成当前请求生效的实现。
+- **注入扩展点一律用 `@ExtensionInject`,单个和 `List` 都一样,否则启动失败(5.3.0 起)。** 不加注解时,单个 `X` 拿到的也会是代理(`@Primary`),`List<X>` 却是所有 Bean,混用会误导。检查在 `ExtensionInjectAutowireCandidateResolver`,`MissingExtensionInjectTest` 列出了哪些写法报错、哪些不受影响。
+- 这项检查**宁可漏,不可误报**:误报会让正常的应用起不来。向容器要 Bean 的写法(按类、`@Qualifier`、`Map<String, X>`、`ObjectProvider<X>`、应用自己的 `List<X>` Bean)和没法加注解的写法(泛型父类的 `T`、Lombok 生成的构造器)都要放行;与扩展点无关的注入点,连泛型参数都不要读。
+- 报错**不能被吞掉**:类里有别的构造器时 Spring 会换一个,Hibernate 会自己创建没有注入的实体监听器。所以 `ExtensionInjectAutowireCandidateResolver` 记下拒绝过的注入点,所有单例就绪后再让启动失败;启动之后才创建的 Bean 来不及,至少留下一条 `ERROR` 日志。
+- 代理 Bean 的 `setPrimary(true)` 要保留,不能靠去掉它来禁止普通注入:去掉后 Spring 改按字段名挑选,字段恰好和某个业务的 Bean 同名时,所有请求都得到那个业务的实现,而且不报错。
+- starter 只在 `@ExtensionInject` 的 `X` 和 `List<X>` 上接管注入。写在其他类型上,字段和参数都启动报错(`ExtensionInjectAnnotationBeanPostProcessor`、`ExtensionInjectAutowireCandidateResolver`、`ExtensionInjectParameterTest`)。`Optional<X>`、`ObjectProvider<X>` 参数除外,里面就是 `X` 的代理。
 
 ### 3. 实现冲突是预期之中的,用顺序解决
 
@@ -55,7 +58,7 @@
 ### 4. 尽早报错,不替用户猜
 
 - **启动时**:缺默认实现、code 重复、挂了未注册的能力、`requires`/`excludes` 矛盾、类型层次里有未注册的扩展点,一律 `RegistrationException`。
-- **注入时**:没扫描到的扩展点报错,不随便给一个实现;`MatcherParamResolver` 只能有一个。
+- **注入时**:扩展点没加 `@ExtensionInject` 报错;没扫描到的扩展点报错,不随便给一个实现;`MatcherParamResolver` 只能有一个。
 - **请求时**:多个业务匹配在任何模式下都报错;一个都没有,在严格模式(默认)下报错,静态资源、404 和只做跳转的请求除外;没有绑定报 `NO_BINDING`。
 - 报错信息要写清怎么改。
 
@@ -94,14 +97,15 @@
 | 上下文构建后不可变,不做运行期注册,也不做业务动态加载 | `doc/design-4.0.md` 第 2 节;动态加载有风险,维护者 2026-12-30 决定暂不做 |
 | 不加回 `BusinessResolver`、`BusinessSelector`、`business-match-order` | `doc/migration-5.0.md` |
 | 不加回数字优先级和 `"code::n"` 字符串 | `doc/design-4.0.md` 第 1 节 |
-| 不删 `@ExtensionInject`,不改普通 `List<X>` 注入的含义 | 原则 2;2026-12 提过,因违背设计而撤回 |
+| 不删 `@ExtensionInject`,不让普通的 `List<X>` 注入变成它的效果 | 原则 2;2026-12 提过,因违背设计而撤回 |
+| 注入扩展点一律用 `@ExtensionInject`,不加注解就启动失败,从 5.3.0 开始,不先告警一个版本,也不为此发 6.0 | 原则 2。单个能用 `@Autowired`、`List` 不能,会误导。代价是这样写的应用升级后要先改代码才能启动,`CHANGELOG.md` 里标了 BREAKING CHANGE。维护者 2027-01-02 决定;`MissingExtensionInjectTest` |
 | `@ExtensionInject List<X>` 末尾总有默认实现,不会为空 | `Resolution.all` 的 Javadoc |
 | 没写 `Self` 只告警,不让启动失败 | 原则 3;`ResolutionTest`、`ShadowedAbilityWarningTest` |
 | 绑定范围内没匹配到业务,在入口就失败;返回什么状态码由应用的 `@ExceptionHandler` 决定 | `doc/binding.md`;`MinimalSetupTest`、`BindingTransparencyTest` |
 | 上一条的例外:静态资源、404 和只做 `forward:` / `redirect:` 的视图控制器,没匹配到业务时照常返回,不绑定 | 它们不执行应用的代码,原来连首页都是 500。严格模式不是访问控制。维护者 2026-12-30 确认;`StaticContentTest`、`WebTest` |
 | `MatcherParamResolver` 的返回类型和业务的 `Matcher<T>` 对不上,只告警,不让启动失败 | 应用可能还有别的入口能正常工作;原型做成启动失败时,有两类正常应用起不来(`MatcherParamResolverTypeTest`) |
 | 扩展点调用自己造成的无限递归不设层数上限,真溢出时才在异常里说明原因和改法 | 固定上限会误伤正常的深递归,栈小时又等不到上限就先溢出(`ProxyTest`、`BuildOnDefaultTest`) |
-| `@ExtensionInject` 写在不支持类型的参数上(如 `Set<X>`),5.x 只告警,6.0 才启动失败 | 直接报错会让现有应用升级后起不来;维护者 2026-12-30 确认 |
+| `@ExtensionInject` 写在不支持类型的参数上(如 `Set<X>`),5.3.0 起启动失败,和写在字段上一样 | 5.2.0 只告警,原定 6.0 才失败;维护者 2027-01-02 决定提前,不发 6.0;`ExtensionInjectParameterTest` |
 | 管理后台只有 `easy-extension.admin.enable=true` 才启用,不做"配了认证就自动启用" | 原则 6、7;维护者 2026-12-30 决定;`AdminWebTest` |
 
 ## 提设计建议之前
@@ -113,4 +117,4 @@
 5. **不要照着 `doc/design-4.0.md` 写代码**:它是 4.0 时的规格,仍写着 5.0 已删除的 `BusinessResolver`、`BusinessSelector`、`BUSINESS_NOT_FOUND` 和 `business-match-order`。
 
 ---
-`design-principles.md`,适用于 5.1.0 之后的版本,2026 年 12 月
+`design-principles.md`,适用于 5.1.0 之后的版本,2027 年 1 月
